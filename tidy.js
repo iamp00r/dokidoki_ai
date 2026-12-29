@@ -16,3 +16,12 @@ export function tidy(raw, names = []) {
   // 맨 마지막 온점 하나만 지움 (말줄임표 ...은 그대로)
   return t.replace(/(?<![.…])\.(["'”’)]?)$/, '$1').trim();
 }
+
+// 둘만의 시간 장면: 지문은 *별표*로 감싸고 대사는 말투 규칙대로 정리합니다.
+export function tidyScene(blocks, names = []) {
+  return blocks.flatMap(b => String(b.text).split(/\n+/).map(t => {
+    const x = t.replace(/\*/g, '').trim();
+    if (!x) return '';
+    return b.type === '지문' ? `*${x.replace(/\s*[—―–]+\s*/g, ' ')}*` : tidy(x.replace(/^["“](.*)["”]$/, '$1'), names);
+  })).filter(Boolean).join('\n\n');
+}

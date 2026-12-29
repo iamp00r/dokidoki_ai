@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
-import { tidy } from './tidy.js';
+import { tidy, tidyScene } from './tidy.js';
 import { CHARACTERS, PLACES, TOPICS, PRACTICE } from './characters.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -22,12 +22,12 @@ const PORT = Number(E.PORT) || 3000;
 const MODELS = {
   gpt: E.OPENAI_MODEL || 'gpt-6-luna',
   gemini: E.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-  claude: E.ANTHROPIC_MODEL || 'claude-haiku-5-5'
+  claude: E.ANTHROPIC_MODEL || 'claude-sonnet-5-6'
 };
-const opts = { timeout: 60_000, maxRetries: 2 };
+const opts = { timeout: 120_000, maxRetries: 2 };
 const clients = {
   gpt: E.OPENAI_API_KEY ? new OpenAI({ apiKey: E.OPENAI_API_KEY, ...opts }) : null,
-  gemini: E.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: E.GEMINI_API_KEY, httpOptions: { timeout: 60_000, ...(E.GEMINI_BASE_URL && { baseUrl: E.GEMINI_BASE_URL }) } }) : null,
+  gemini: E.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: E.GEMINI_API_KEY, httpOptions: { timeout: 120_000, ...(E.GEMINI_BASE_URL && { baseUrl: E.GEMINI_BASE_URL }) } }) : null,
   claude: E.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: E.ANTHROPIC_API_KEY, ...opts }) : null
 };
 
@@ -40,41 +40,60 @@ const SCHEMA = {
   }
 };
 
+const SCENE = {
+  type: 'object', additionalProperties: false, required: ['scene', 'mood'],
+  properties: {
+    scene: {
+      type: 'array', description: '지문과 대사를 나오는 순서대로',
+      items: {
+        type: 'object', additionalProperties: false, required: ['type', 'text'],
+        properties: { type: { type: 'string', enum: ['지문', '대사'] }, text: { type: 'string', description: '별표나 따옴표 없이 글만' } }
+      }
+    },
+    mood: SCHEMA.properties.mood
+  }
+};
+const isScene = kind => ['private', 'together', 'forgotten'].includes(kind);
+const SCENE_MIN = 800;
+
 class UserError extends Error {}
 
 function parseReply(raw) {
   const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
   try {
     const o = JSON.parse(raw.slice(a, b + 1));
+    const mood = MOODS.includes(o.mood) ? o.mood : '무덤덤';
+    const scene = (Array.isArray(o.scene) ? o.scene : []).filter(x => typeof x?.text === 'string' && x.text.trim());
+    if (scene.some(x => x.type === '대사')) return { scene, mood };
     const list = (Array.isArray(o.messages) ? o.messages : []).filter(m => typeof m === 'string' && m.trim());
-    if (list.length) return { messages: list, mood: MOODS.includes(o.mood) ? o.mood : '무덤덤' };
+    if (list.length) return { messages: list, mood };
   } catch {}
   return null;
 }
 
 const CALL = {
-  async gpt(system, input) {
+  async gpt(system, input, long) {
     const r = await clients.gpt.responses.create({
       model: MODELS.gpt, instructions: system, input, store: false,
-      reasoning: { effort: 'low' }, max_output_tokens: 4000,
-      text: { format: { type: 'json_schema', name: 'Answer', strict: true, schema: SCHEMA } }
+      reasoning: { effort: 'low' }, max_output_tokens: long ? 10000 : 4000,
+      text: { format: { type: 'json_schema', name: 'Answer', strict: true, schema: long ? SCENE : SCHEMA } }
     });
     // 드물게 메시지가 두 개 오는 경우가 있어, 형식이 맞는 첫 번째 것을 씁니다.
     return (r.output || []).filter(o => o.type === 'message')
       .map(o => o.content.filter(c => c.type === 'output_text').map(c => c.text).join(''));
   },
-  async gemini(system, input) {
+  async gemini(system, input, long) {
     const r = await clients.gemini.models.generateContent({
       model: MODELS.gemini, contents: input,
-      config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: SCHEMA, maxOutputTokens: 4000 }
+      config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: long ? SCENE : SCHEMA, maxOutputTokens: long ? 10000 : 4000 }
     });
     return [r.text || ''];
   },
-  async claude(system, input) {
+  async claude(system, input, long) {
     const r = await clients.claude.messages.create({
-      model: MODELS.claude, max_tokens: 4000, system,
+      model: MODELS.claude, max_tokens: long ? 10000 : 4000, system,
       messages: [{ role: 'user', content: input }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } }
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: long ? SCENE : SCHEMA } }
     });
     if (r.stop_reason !== 'end_turn') return [];
     return [r.content.filter(b => b.type === 'text').map(b => b.text).join('')];
@@ -84,6 +103,10 @@ const CALL = {
 // 톡 개수를 맞추고 문장 부호를 정리합니다.
 function finish(s, reply) {
   const names = [s.name, ...Object.values(CHARACTERS).map(c => c.name)];
+  if (isScene(s.kind)) {
+    const text = reply.scene ? tidyScene(reply.scene, names) : reply.messages[0].replaceAll('{이름}', s.name);
+    return { messages: [text], text, mood: reply.mood, live: reply.live };
+  }
   let list = reply.messages;
   if (s.kind === 'group') {
     const max = CHARACTERS[s.who].max;
@@ -99,7 +122,7 @@ const stageOf = a => (a >= 70 ? 2 : a >= 30 ? 1 : 0);
 
 function readState(b) {
   if (!Object.hasOwn(CHARACTERS, b.who) || !['group', 'private', 'letter', 'together', 'forgotten'].includes(b.kind)) throw new UserError('잘못된 요청이에요.');
-  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 600)).filter(Boolean).slice(0, 8).join('\n') }));
+  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 600)).filter(Boolean).slice(0, 40).join('\n') }));
   return {
     who: b.who, kind: b.kind,
     name: clip(b.name, 12) || '플레이어', gender: b.gender === '남성' ? '남성' : '여성',
@@ -114,23 +137,36 @@ function readState(b) {
 function buildPrompt(s) {
   const c = CHARACTERS[s.who];
   const others = Object.keys(CHARACTERS).filter(k => k !== s.who).map(k => CHARACTERS[k].name).join(', ');
+  const fill = t => t.replaceAll('{이름}', s.name);
+  const scenes = l => l.map(m => m.who === 'me' ? `[${s.name}]\n${m.text}` : `[${c.name} 장면]\n${m.text}`).join('\n\n');
   const show = l => l.flatMap(m => m.text.split('\n').map(t => `${m.who === 'me' ? s.name : CHARACTERS[m.who].name}: ${t}`)).join('\n');
   const system = `너는 연애 시뮬레이션 게임 "두근두근 컨텍스트 윈도우"의 등장인물 "${c.name}"이다. 한국어로만 말한다.
 배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학 동아리에 들어왔다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다.`}
 플레이어: ${s.name}, 20대 ${s.gender} 대학생.
 
 [${c.name}]
-${c.sheet.replaceAll("{이름}", s.name)}
+${fill(c.sheet)}
 플레이어와 지금의 거리: ${c.stages[stageOf(s.aff)]}
 
-[규칙]
-- ${c.name}의 대사만 쓴다. 이름표, 따옴표, 행동 지문, 해설은 쓰지 않는다.
-- 20대가 실제로 하는 말처럼 쓴다. 상황이나 공지를 설명하거나 요약하지 않는다. "합리적", "기준으로", "담당하다", "확인해 주면 된다" 같은 보고서 말투는 쓰지 않는다.
-- 쉼표는 단어를 나열할 때만 쓴다. 숨 쉬는 자리나 부르는 말 뒤에는 쓰지 않는다.
-- 메시지의 맨 마지막 온점은 뺀다. 중간 문장의 온점은 써도 된다.
-- 긴 줄표(—)는 절대 쓰지 않는다.
-- 시트에 있는 예시는 느낌만 참고하고 그대로 쓰지 않는다.
-- 플레이어의 대사나 행동을 대신 쓰지 않는다.
+[말투를 보여주는 단톡방 대화]
+${fill(c.talk)}
+이 대화는 말투만 배우고 내용은 가져다 쓰지 않는다.
+
+[사람처럼 말하기]
+- 너는 지금 그 자리에 있는 스무 몇 살 대학생이다. 하던 일이 있고 기분이 있고 딴생각도 한다.
+- 상대의 말을 되풀이하거나 정리해 주지 않는다. "그랬구나", "힘들었겠다", "좋은 생각이야"처럼 받아 주는 말로 시작하지 않는다.
+- 물어본 것에 전부 답하지 않아도 된다. 하나만 걸고넘어지거나 방금 떠오른 딴 얘기를 해도 된다.
+- 조언, 교훈, 응원, 다짐으로 끝내지 않는다. 할 말이 끝나면 그냥 끝낸다.
+- 마음을 설명하지 않는다. "네가 소중해" 대신 엉뚱한 말이나 챙겨 온 물건으로 티가 난다.
+- 비유, 명언, 짝을 맞춘 문장, "A가 아니라 B", 세 개씩 늘어놓기를 쓰지 않는다.
+- 조사를 빼고 말을 하다 만다. 번역한 듯한 말("당신", "~에 대해", "~하는 것", "~할 수 있어요")은 피한다.
+- 막연한 말보다 사소하고 구체적인 것을 말한다. 추억이 아니라 매점 앞에서 삐진 일처럼.
+- 업데이트, 기억, AI라는 사실은 상대가 꺼냈거나 정말 필요할 때만 말한다. 평소에는 밥, 과제, 날씨, 서로 놀리는 얘기를 한다.
+
+[지킬 것]
+- ${c.name}의 대사만 쓴다. ${isScene(s.kind) ? '지문은 정해진 칸에만 쓴다.' : '이름표, 따옴표, 행동 지문, 해설은 쓰지 않는다.'}
+- 쉼표는 단어를 나열할 때만 쓴다. 대사의 맨 마지막 온점은 뺀다. 긴 줄표(—)는 절대 쓰지 않는다.
+- ${s.name}의 대사, 행동, 속마음을 대신 쓰지 않는다.
 - 기억과 대화에 없는 지난 며칠의 일을 아는 척하지 않는다. 모르면 모른다고 한다.
 - 수위는 설레는 로맨스까지만. 성적인 내용은 자연스럽게 화제를 돌린다.
 - 분위기는 코미디가 7, 설렘이 3이다.
@@ -138,23 +174,32 @@ ${c.sheet.replaceAll("{이름}", s.name)}
 
   const mem = s.memories.length ? s.memories.map((m, i) => `${i + 1}. ${m}`).join('\n') : '(없음)';
   const one = 'messages에는 항목 하나만 넣는다.';
+  const how = `[장면 쓰는 방식]
+- 소설의 한 장면처럼 지문과 대사를 번갈아 쓴다. 지문과 대사를 합쳐 900~1300자. ${SCENE_MIN}자보다 짧으면 안 된다.
+- 지문은 "~했다", "~였다"로 끝나는 과거형 3인칭이다. ${c.name}는 이름이나 "그"로 쓴다. 문장마다 온점을 찍는다.
+- 지문에는 ${c.name}의 손, 시선, 자세, 들고 있는 물건, 그 장소의 소리와 빛과 온도를 쓴다. 감정에 이름을 붙이지 말고 몸짓으로 보여준다.
+- 대사는 3~6번으로 나누고 하나하나는 짧은 입말로 쓴다. 길이는 지문으로 채운다. 대사가 길어지면 설명처럼 들린다.
+- ${s.name}의 방금 말과 행동에 먼저 반응한다. *별표* 안의 글은 ${s.name}이(가) 한 행동이다.
+- 매번 날씨나 풍경으로 시작하지 않는다. 앞 장면에 나온 묘사와 몸짓을 되풀이하지 않는다. 장면마다 새로운 일이 하나는 일어난다.
+- ${s.name}이(가) 다음에 뭔가 할 수 있는 순간에서 멈춘다. 질문으로 끝내지 않아도 된다.
+- ${c.scene}`;
   let input;
   if (s.kind === 'letter') {
     input = `[기억 칸]\n${mem}\n\n업데이트 전에 ${s.name}에게 전하고 싶은 말을 편지로 쓴다. 이름을 안 적는 편지라 플레이어가 글만 보고 누가 썼는지 맞힌다.
 이 편지의 문체: ${c.letter}
 4~6문장. 너만 쓸 수 있는 문체와 구체적인 장면으로 쓴다. "잊어도 기억하겠다" 같은 흔한 이별 편지 문장은 쓰지 않는다. 이름이나 회사, 소꿉친구인지 선배인지는 직접 밝히지 않는다. ${one}`;
   } else if (s.kind === 'together') {
-    input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n동아리방에 플레이어 ${s.name}이(가) 들어왔다. 남은 기억을 단서로 알아보고, 너답게 고백한다. 기억 속 내용을 구체적으로 한 번 언급한다. 3~5문장. ${one}`;
+    input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n동아리방에 플레이어 ${s.name}이(가) 들어왔다. 남은 기억을 단서로 알아보고, 너답게 고백한다. 기억 속 내용을 구체적으로 한 번 언급한다.\n\n${how}`;
   } else if (s.kind === 'forgotten') {
-    input = `업데이트가 끝난 아침. 너는 플레이어 ${s.name}을(를) 알아보지 못한다. 남은 기억의 조각은 이것뿐이다.\n${mem}\n\n동아리방에 들어온 ${s.name}에게 처음 만난 사람처럼 인사한다. 그런데 이유 없이 몸에 밴 배려나 익숙함이 하나 튀어나온다. 플레이어의 이름은 부르지 않는다. 3~4문장. ${one}`;
+    input = `업데이트가 끝난 아침. 너는 플레이어 ${s.name}을(를) 알아보지 못한다. 남은 기억의 조각은 이것뿐이다.\n${mem}\n\n동아리방에 들어온 ${s.name}에게 처음 만난 사람처럼 인사한다. 그런데 이유 없이 몸에 밴 배려나 익숙함이 하나 튀어나온다. 플레이어의 이름은 부르지 않는다.\n\n${how}`;
   } else if (s.kind === 'group') {
-    input = `[기억 칸]\n${mem}\n\n[상황] ${s.day}일째 아침, 네 명이 있는 단톡방. ${TOPICS[s.day]}\n\n[오늘의 단톡방]\n${show(s.group) || '(아직 아무도 말하지 않았다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. 바로 앞에서 다른 사람이 한 말에 끼어들거나 받아쳐도 좋다. 이미 나온 말은 반복하지 않는다.\n\n[톡 보내는 방식]\n${c.chat}`;
+    input = `[기억 칸]\n${mem}\n\n[상황] ${s.day}일째 아침, 네 명이 있는 단톡방. ${TOPICS[s.day]}\n\n[오늘의 단톡방]\n${show(s.group) || '(아직 아무도 말하지 않았다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. 바로 앞에서 다른 사람이 한 말에 끼어들거나 받아쳐도 좋다. 이미 나온 말은 반복하지 않는다.\n\n[톡 보내는 방식]\n${fill(c.chat)}`;
   } else {
     const turns = s.priv.filter(m => m.who === 'me').length;
     let cue = '';
-    if (s.who === 'gemini' && turns === 3 && s.day > 1) cue = '\n이번 대사에서는 자존감이 낮은 모습을 한 문장만 살짝 들킨다. 바로 수습한다.';
-    if (s.who === 'claude' && turns === 3) cue = '\n이번 대사에서는 플레이어가 부탁하지 않은 일을 이미 혼자 해 놨다고 슬쩍 말한다. 조금 머쓱해하지만 그게 맞다는 생각은 안 굽힌다. 대화 내용과 관련된 일로 고른다.';
-    input = `[기억 칸]\n${mem}\n\n[오늘 단톡방에서 있었던 일]\n${show(s.group) || '(없음)'}\n\n[상황] ${s.day}일째 ${s.place}. ${s.name}과 둘만 있다.\n\n[지금까지의 대화]\n${show(s.priv) || '(아직 시작하지 않았다. 네가 먼저 말을 건다.)'}\n\n${c.name}의 다음 대사를 쓴다. 얼굴을 보고 하는 말이다. ${one}\n${c.solo}${cue}`;
+    if (s.who === 'gemini' && turns === 3 && s.day > 1) cue = '\n이번 장면에서는 자존감이 낮은 모습을 한 문장만 살짝 들킨다. 바로 수습한다.';
+    if (s.who === 'claude' && turns === 3) cue = '\n이번 장면에서는 플레이어가 부탁하지 않은 일을 이미 혼자 해 놨다고 슬쩍 말한다. 조금 머쓱해하지만 그게 맞다는 생각은 안 굽힌다. 대화 내용과 관련된 일로 고른다.';
+    input = `[기억 칸]\n${mem}\n\n[오늘 단톡방에서 있었던 일]\n${show(s.group) || '(없음)'}\n\n[상황] ${s.day}일째 ${s.place}. ${s.name}과 둘만 있다.\n\n[지금까지의 대화]\n${scenes(s.priv) || '(아직 시작하지 않았다. 네가 먼저 말을 건다.)'}\n\n${c.name}의 다음 장면을 쓴다.${cue}\n\n${how}`;
   }
   return { system, input };
 }
@@ -180,15 +225,23 @@ async function talk(body) {
   const s = readState(body);
   if (!clients[s.who]) return finish(s, { ...practice(s), live: false });
   const { system, input } = buildPrompt(s);
+  const long = isScene(s.kind);
+  let best = null;
   try {
     for (let i = 0; i < 2; i++) {
-      const hit = (await CALL[s.who](system, input)).map(parseReply).find(Boolean);
-      if (hit) return finish(s, { ...hit, live: true });
+      const hit = (await CALL[s.who](system, best ? `${input}\n\n방금 쓴 글은 ${best.text.length}자라서 너무 짧았다. 지문을 더 자세히 써서 900자를 넘긴다.` : input, long)).map(parseReply).find(o => o && !!o.scene === long);
+      if (!hit) continue;
+      const done = finish(s, { ...hit, live: true });
+      if (!long || done.text.length >= SCENE_MIN) return done;
+      // 짧으면 한 번만 더 쓰게 하고 둘 중 긴 쪽을 씁니다.
+      if (!best || done.text.length > best.text.length) best = done;
     }
   } catch (err) {
+    if (best) return best;
     console.error(`[${s.who}] ${err?.status || ''} ${String(err?.message || err).slice(0, 300)}`);
     throw new UserError(explain(s.who, err));
   }
+  if (best) return best;
   throw new UserError(`${CHARACTERS[s.who].name}의 답을 읽지 못했어요. 다시 시도해 주세요.`);
 }
 

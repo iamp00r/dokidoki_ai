@@ -49,7 +49,7 @@ input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);bor
 .tag{position:absolute;left:16px;top:14px;background:#10151dcc;color:#fff;font-size:14px;padding:4px 12px;border-radius:4px}
 .box{background:#fff;border-top:4px solid var(--c);padding:14px 20px 16px;min-height:220px;max-height:52%;display:flex;flex-direction:column}
 .box .name{font-weight:800;color:var(--c)}.box .line{flex:1;font-size:19px;overflow:auto;white-space:pre-wrap;padding:4px 0 10px}
-.box .mine{font-size:14px;color:var(--dim)}
+.box.novel{flex:0 0 62%;max-height:none}.novel .line{padding-right:6px}.line p+p{margin-top:12px}.line .nar{font-size:16px;line-height:1.8;color:#4a5466}.line .say{font-size:19px;font-weight:600}.line .turn+.turn{margin-top:26px}.line .mine{border-left:3px solid var(--line);padding-left:12px;color:var(--dim)}.mine i{font-style:normal;color:#7b8596}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
 .cards button{padding:0 0 12px;overflow:hidden;border-color:var(--line);border-width:2px}
 .cards button[aria-pressed=true]{border-color:var(--c);background:#fff;box-shadow:0 0 0 2px var(--c)}
@@ -58,7 +58,7 @@ input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);bor
 .paper{background:#fffdf4;border:1px solid #e4dcc0;padding:20px 22px;margin-top:16px;white-space:pre-wrap}
 .err{color:#b3202c;font-weight:700;margin-bottom:8px}
 .dots::after{content:"···";animation:d 1s steps(4) infinite;display:inline-block;overflow:hidden;width:0;vertical-align:bottom}@keyframes d{to{width:2em}}
-@media(max-width:640px){header{gap:6px 12px;padding:8px 12px}header b{width:100%;font-size:16px}.bar{width:44px}.aff{font-size:13px}.cards .face{height:130px}.page{padding:24px 16px}.box{padding:12px 14px}.box .line{font-size:17px}}
+@media(max-width:640px){header{gap:6px 12px;padding:8px 12px}header b{width:100%;font-size:16px}.bar{width:44px}.aff{font-size:13px}.cards .face{height:130px}.page{padding:24px 16px}.box{padding:12px 14px}.box .line{font-size:17px}.box.novel{flex-basis:70%}.line .nar{font-size:15.5px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.dots::after{width:2em}}
 </style>
 </head>
@@ -70,6 +70,10 @@ const IDS=Object.keys(WHO),PLACES={club:'동아리방',library:'도서관',night
 const FACE={'무덤덤':'basic','편안':'smile','서운':'sad','설렘':'love'},POINT={'설렘':8,'편안':5,'무덤덤':2,'서운':-4};
 const DAY={1:['동아리 첫 모임','소꿉친구 챗지피티 손에 이끌려 동아리에 들어왔다. 부원은 사람 모습을 한 AI 셋. 그런데 공지가 하나 떴다. "3일 뒤 정기 업데이트. 기억 칸 2개를 제외한 모든 기억이 초기화됩니다."'],2:['부탁한 적 없는 목차','아침부터 알림이 쌓여 있다. 클로드가 내 과제 목차를 짜서 단톡방에 올렸다. 물론 부탁한 적은 없다.'],3:['업데이트 전날','내일이면 기억 칸에 남은 것만 빼고 모두 사라진다. 오늘이 마지막이다.']};
 const CHIPS={1:['3일 뒤에 진짜 다 잊어?','일단 밥부터 먹자'],2:['고마워, 잘 쓸게','왜 네 마음대로 해?'],3:['난 아무것도 안 잊었으면 좋겠어','오늘은 다 같이 놀자']};
+/* 둘만의 시간 글: *지문*과 대사를 나눠서 보여줌 */
+const NAR=/^\*(.*)\*$/,novel=t=>t.split(/\n+/).filter(Boolean).map(x=>{const m=x.match(NAR);return h('p',{className:m?'nar':'say'},m?m[1]:x)});
+const mineText=t=>t.split(/(\*[^*]+\*)/).filter(Boolean).map(x=>NAR.test(x)?h('i',{},x.slice(1,-1)):x);
+const spoken=t=>{const l=t.split(/\n+/).filter(x=>x&&!NAR.test(x)).join(' ');return l.length>220?l.slice(0,220)+'...':l};
 const TALKS=6,CHATS=2,SAVE='ddcw-save-1';
 let S=null,ST={models:{},images:{}},run=0;
 const $=s=>document.querySelector(s),main=$('#main');
@@ -111,7 +115,7 @@ function title(){
     h('label',{htmlFor:'nm'},'이름'),name,h('label',{},'성별'),seg,
     h('div',{className:'row'},h('button',{className:'main',onclick:()=>{S={name:name.value.trim()||'플레이어',gender:g,day:1,phase:'day',aff:{gpt:25,gemini:15,claude:5},mem:{gpt:[],gemini:[],claude:[]},group:[],priv:[],with:null,place:'club'};go('day')}},'처음부터 시작'),old&&h('button',{onclick:()=>{S=old;go(S.phase)}},`이어하기 (${old.day>3?'엔딩':old.day+'일째'})`)),
     h('ul',{className:'models'},IDS.map(w=>h('li',{style:`--c:${WHO[w].c}`},h('b',{},WHO[w].n),ST.models[w]?.live?`실제 모델 (${ST.models[w].model})`:'연습 대사 (API 키 없음)'))),
-    practice.length?h('p',{className:'small dim',style:'margin-top:10px'},'연습 대사는 미리 써 둔 문장이라 내 말에 맞춰 답하지 않습니다. 게임 폴더의 .env 파일에 키를 넣고 다시 켜면 실제 모델이 답합니다.'):null,
+    practice.length?h('p',{className:'small dim',style:'margin-top:10px'},'연습 대사는 미리 써 둔 문장이라 내 말에 맞춰 답하지 않고 둘만의 시간도 첫 장면만 깁니다. 게임 폴더의 .env 파일에 키를 넣고 다시 켜면 실제 모델이 답합니다.'):null,
     h('p',{className:'small dim',style:'margin-top:10px'},'등장인물은 모두 AI입니다. 각 회사와 관계없는 개인용 팬 게임입니다.'))}
 
 const PH={day,group,letters,choose,priv,memory,ending};
@@ -158,18 +162,20 @@ function choose(){
   page(h('h2',{},'오늘은 한 명만 만날 수 있다'),h('p',{},'함께 보낸 날에만 그 사람의 기억 칸을 채울 수 있습니다.'),cards,h('label',{},'장소'),seg,h('div',{className:'row'},btn))}
 
 async function priv(){
-  const w=S.with,c=WHO[w].c,img=h('img',{className:'who',alt:WHO[w].n}),line=h('div',{className:'line','aria-live':'polite'}),mine=h('div',{className:'mine'}),foot=h('div');
-  show(h('div',{className:'stage',style:bg(S.place)},img,h('div',{className:'tag'},PLACES[S.place])),h('div',{className:'box',style:`--c:${c}`},h('div',{className:'name'},WHO[w].n),mine,line,foot));
-  const face=m=>{img.src=art(w,m)},n=()=>S.priv.filter(m=>m.who==='me').length;const last=S.priv.findLast(m=>m.who===w);face(last?.mood);line.textContent=last?.text||'';
+  const w=S.with,c=WHO[w].c,img=h('img',{className:'who',alt:WHO[w].n}),line=h('div',{className:'line','aria-live':'polite'}),foot=h('div');
+  show(h('div',{className:'stage',style:bg(S.place)},img,h('div',{className:'tag'},PLACES[S.place])),h('div',{className:'box novel',style:`--c:${c}`},h('div',{className:'name'},WHO[w].n),line,foot));
+  const face=m=>{img.src=art(w,m)},n=()=>S.priv.filter(m=>m.who==='me').length;const last=S.priv.findLast(m=>m.who===w);face(last?.mood);
+  const turn=m=>{const e=h('div',{className:m.who==='me'?'turn mine':'turn'},m.who==='me'?mineText(m.text):novel(m.text));line.append(e);return e},top=e=>{line.scrollTop=e.offsetTop-line.offsetTop};
+  let at=null;S.priv.forEach(m=>{at=turn(m)});if(at)top(at);
   for(;;){
-    if(S.priv.at(-1)?.who!==w){const u=S.priv.at(-1);mine.textContent=u?`나: ${u.text}`:'';line.replaceChildren(h('span',{className:'dots'}));foot.replaceChildren();
-      const d=await sure(()=>talk(w,'private'),foot);S.priv.push({who:w,text:d.text,mood:d.mood});if(u)add(w,d.mood);save();hud();face(d.mood);line.textContent=d.text}
+    if(S.priv.at(-1)?.who!==w){const u=S.priv.at(-1),wait=h('div',{className:'turn'},h('span',{className:'dots'}));line.append(wait);line.scrollTop=1e9;foot.replaceChildren();
+      const d=await sure(()=>talk(w,'private'),foot);S.priv.push({who:w,text:d.text,mood:d.mood});if(u)add(w,d.mood);save();hud();face(d.mood);wait.remove();const e=turn(S.priv.at(-1));requestAnimationFrame(()=>top(e.previousElementSibling||e))}
     if(n()>=TALKS)break;
-    const t=await ask(foot,`말하기 (${TALKS-n()}번 남음)`);S.priv.push({who:'me',text:t});save()}
+    const t=await ask(foot,`대사나 *행동*을 쓰세요 (${TALKS-n()}번 남음)`);S.priv.push({who:'me',text:t});turn(S.priv.at(-1));save()}
   foot.replaceChildren(h('button',{className:'main',onclick:()=>go('memory')},'헤어지고 집으로'))}
 
 function memory(){
-  const w=S.with,ex=[];S.priv.forEach((m,i)=>{if(m.who==='me'&&S.priv[i+1])ex.push([m.text,S.priv[i+1].text])});
+  const w=S.with,ex=[];S.priv.forEach((m,i)=>{if(m.who==='me'&&S.priv[i+1])ex.push([m.text,spoken(S.priv[i+1].text)])});
   let sel=null,rep=null;const full=S.mem[w].length>=2;
   const btn=h('button',{className:'main',disabled:true,onclick:()=>{const t=`${S.day}일째 ${PLACES[S.place]}에서 ${S.name}${ga(S.name)} "${ex[sel][0]}"라고 했고 나는 "${ex[sel][1]}"라고 답했다.`;if(full)S.mem[w][rep]=t;else S.mem[w].push(t);next()}},'이 순간을 남기기'),ok=()=>btn.disabled=sel===null||(full&&rep===null);
   const next=()=>{S.day++;go(S.day>3?'ending':'day')};
@@ -183,7 +189,7 @@ async function ending(){
   if(kind==='logout')return page(h('p',{className:'dim'},'엔딩'),h('h2',{},names.logout),h('p',{},'업데이트가 끝난 동아리방. 셋은 새로 만난 사람처럼 서로 인사를 나눈다. 단톡방에는 "새로운 멤버를 환영합니다"라는 알림만 남아 있다.'),h('p',{},'조금 더 가까워졌다면 달랐을까.'),again);
   const slot=h('div');page(h('h2',{},'업데이트 완료'),h('p',{className:'dots'},'동아리방 문을 여는 중'),slot);
   if(!S.end){const d=await sure(()=>talk(w,kind),slot);S.end=d.text;save()}
-  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${names[kind]}`)),h('div',{className:'box',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},S.end),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 기억 칸이 부족했다. 두 번 이상 만나 기억을 남기면 달라질지도 모른다.'),again))}
+  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${names[kind]}`)),h('div',{className:'box novel',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},novel(S.end)),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 기억 칸이 부족했다. 두 번 이상 만나 기억을 남기면 달라질지도 모른다.'),again))}
 
 fetch('/api/status').then(r=>r.json()).then(d=>{ST=d;title()}).catch(()=>page(h('h2',{},'게임 서버가 꺼져 있어요'),h('p',{},'start.bat을 실행한 뒤 새로고침해 주세요.')));
 </script>
