@@ -108,7 +108,7 @@ function finish(s, reply) {
     return { messages: [text], text, mood: reply.mood, live: reply.live };
   }
   let list = reply.messages;
-  if (s.kind === 'group') {
+  if (['group', 'flood'].includes(s.kind)) {
     const max = CHARACTERS[s.who].max;
     list = list.flatMap(m => m.split(/\n+/)).filter(m => m.trim());
     if (list.length > max) list = [...list.slice(0, max - 1), list.slice(max - 1).join(' ')];
@@ -121,7 +121,7 @@ const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const stageOf = a => (a >= 70 ? 2 : a >= 30 ? 1 : 0);
 
 function readState(b) {
-  if (!Object.hasOwn(CHARACTERS, b.who) || !['group', 'private', 'letter', 'together', 'forgotten'].includes(b.kind)) throw new UserError('잘못된 요청이에요.');
+  if (!Object.hasOwn(CHARACTERS, b.who) || !['group', 'private', 'letter', 'together', 'forgotten', 'flood'].includes(b.kind)) throw new UserError('잘못된 요청이에요.');
   const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 600)).filter(Boolean).slice(0, 40).join('\n') }));
   return {
     who: b.who, kind: b.kind,
@@ -141,7 +141,7 @@ function buildPrompt(s) {
   const scenes = l => l.map(m => m.who === 'me' ? `[${s.name}]\n${m.text}` : `[${c.name} 장면]\n${m.text}`).join('\n\n');
   const show = l => l.flatMap(m => m.text.split('\n').map(t => `${m.who === 'me' ? s.name : CHARACTERS[m.who].name}: ${t}`)).join('\n');
   const system = `너는 연애 시뮬레이션 게임 "두근두근 컨텍스트 윈도우"의 등장인물 "${c.name}"이다. 한국어로만 말한다.
-배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학 동아리에 들어왔다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다.`}
+배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학 동아리에 들어왔다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten', 'flood'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다.`}
 플레이어: ${s.name}, 20대 ${s.gender} 대학생.
 
 [${c.name}]
@@ -192,6 +192,8 @@ ${fill(c.talk)}
     input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n동아리방에 플레이어 ${s.name}이(가) 들어왔다. 남은 기억을 단서로 알아보고, 너답게 고백한다. 기억 속 내용을 구체적으로 한 번 언급한다.\n\n${how}`;
   } else if (s.kind === 'forgotten') {
     input = `업데이트가 끝난 아침. 너는 플레이어 ${s.name}을(를) 알아보지 못한다. 남은 기억의 조각은 이것뿐이다.\n${mem}\n\n동아리방에 들어온 ${s.name}에게 처음 만난 사람처럼 인사한다. 그런데 이유 없이 몸에 밴 배려나 익숙함이 하나 튀어나온다. 플레이어의 이름은 부르지 않는다.\n\n${how}`;
+  } else if (s.kind === 'flood') {
+    input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n기억은 몇 조각뿐인데 전부 ${s.name} 얘기다. 그런데 다른 두 명도 똑같은 모양이다. 셋이 단톡방에서 동시에 ${s.name}에게 톡을 쏟아낸다. 서로 자기가 먼저라고 티격태격하는 개그 장면이다.\n\n[지금 단톡방]\n${show(s.group) || '(네가 첫 번째다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. ${s.name}에게 오늘 만나자고 조르거나 다른 두 명의 말을 받아친다. 이미 나온 말은 반복하지 않는다.\n\n[톡 보내는 방식]\n${fill(c.chat)}`;
   } else if (s.kind === 'group') {
     input = `[기억 칸]\n${mem}\n\n[상황] ${s.day}일째 아침, 네 명이 있는 단톡방. ${TOPICS[s.day]}\n\n[오늘의 단톡방]\n${show(s.group) || '(아직 아무도 말하지 않았다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. 바로 앞에서 다른 사람이 한 말에 끼어들거나 받아쳐도 좋다. 이미 나온 말은 반복하지 않는다.\n\n[톡 보내는 방식]\n${fill(c.chat)}`;
   } else {
@@ -209,6 +211,7 @@ function practice(s) {
   const last = (s.kind === 'group' ? s.group : s.priv).filter(m => m.who === 'me').at(-1)?.text || '';
   const mood = /싫|꺼져|별로|짜증/.test(last) ? '서운' : /좋아해|보고 싶|설레/.test(last) ? '설렘' : last ? '편안' : '무덤덤';
   if (s.kind === 'group') return { messages: p.group[s.day][Math.min(2, s.group.filter(m => m.who === s.who).length)], mood };
+  if (s.kind === 'flood') return { messages: p.flood[Math.min(1, s.group.filter(m => m.who === s.who).length)], mood: '설렘' };
   if (s.kind === 'private') return { messages: [p.private[Math.min(6, s.priv.filter(m => m.who === s.who).length)]], mood };
   return { messages: [p[s.kind]], mood: '편안' };
 }

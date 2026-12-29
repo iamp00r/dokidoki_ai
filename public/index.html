@@ -81,10 +81,10 @@ function h(t,p={},...k){const e=document.createElement(t);for(const[a,v]of Objec
 const show=(...k)=>{main.replaceChildren(...k)};
 const page=(...k)=>{show(h('div',{className:'page'},h('div',{},...k)))};
 const ga=n=>{const c=n.charCodeAt(n.length-1)-0xAC00;return c>=0&&c<11172?(c%28?'이':'가'):'이(가)'};
-const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(S))}catch{}};
+const save=()=>{if(!S||S.dev)return;try{localStorage.setItem(SAVE,JSON.stringify(S))}catch{}};
 const add=(w,mood,rate=1)=>{S.aff[w]=Math.max(0,Math.min(100,S.aff[w]+Math.round(POINT[mood]*rate)))};
 
-function hud(){const e=$('#hud');e.hidden=!S;if(!S)return;e.replaceChildren(h('b',{},S.day>3?'업데이트 이후':`${S.day}일째 · 업데이트까지 ${4-S.day}일`),...IDS.map(w=>h('div',{className:'aff',style:`--c:${WHO[w].c}`,title:`호감도 ${S.aff[w]}`},WHO[w].n,h('div',{className:'bar',role:'img','aria-label':`${WHO[w].n} 호감도 ${S.aff[w]}`},h('i',{style:`width:${S.aff[w]}%`})))))}
+function hud(){const e=$('#hud');e.hidden=!S||!!S.dev;if(!S)return;e.replaceChildren(h('b',{},S.day>3?'업데이트 이후':`${S.day}일째 · 업데이트까지 ${4-S.day}일`),...IDS.map(w=>h('div',{className:'aff',style:`--c:${WHO[w].c}`,title:`호감도 ${S.aff[w]}`},WHO[w].n,h('div',{className:'bar',role:'img','aria-label':`${WHO[w].n} 호감도 ${S.aff[w]}`},h('i',{style:`width:${S.aff[w]}%`})))))}
 
 /* 임시 그림: public/images 에 파일을 넣으면 자동으로 바뀜 */
 function art(w,mood='무덤덤'){
@@ -116,6 +116,7 @@ function title(){
     h('div',{className:'row'},h('button',{className:'main',onclick:()=>{S={name:name.value.trim()||'플레이어',gender:g,day:1,phase:'day',aff:{gpt:25,gemini:15,claude:5},mem:{gpt:[],gemini:[],claude:[]},group:[],priv:[],with:null,place:'club'};go('day')}},'처음부터 시작'),old&&h('button',{onclick:()=>{S=old;go(S.phase)}},`이어하기 (${old.day>3?'엔딩':old.day+'일째'})`)),
     h('ul',{className:'models'},IDS.map(w=>h('li',{style:`--c:${WHO[w].c}`},h('b',{},WHO[w].n),ST.models[w]?.live?`실제 모델 (${ST.models[w].model})`:'연습 대사 (API 키 없음)'))),
     practice.length?h('p',{className:'small dim',style:'margin-top:10px'},'연습 대사는 미리 써 둔 문장이라 내 말에 맞춰 답하지 않고 둘만의 시간도 첫 장면만 깁니다. 게임 폴더의 .env 파일에 키를 넣고 다시 켜면 실제 모델이 답합니다.'):null,
+    h('div',{className:'row'},h('button',{onclick:()=>{devWho={name:name.value.trim()||'플레이어',gender:g};dev()}},'개발자 모드: 엔딩 모아 보기')),
     h('p',{className:'small dim',style:'margin-top:10px'},'등장인물은 모두 AI입니다. 각 회사와 관계없는 개인용 팬 게임입니다.'))}
 
 const PH={day,group,letters,choose,priv,memory,ending};
@@ -123,13 +124,19 @@ function go(p){run++;S.phase=p;save();hud();PH[p]()}
 
 function day(){S.group=[];S.priv=[];const[t,d]=DAY[S.day];page(h('p',{className:'dim'},`${S.day}일째 아침`),h('h2',{},t),h('p',{},d),h('div',{className:'row'},h('button',{className:'main',onclick:()=>go('group')},'단톡방 열기')))}
 
-async function group(){
+/* 톡 화면: 단톡방과 999+ 엔딩이 함께 씀 */
+function chat(){
   const log=h('div',{className:'chat','aria-live':'polite'}),foot=h('div',{className:'foot'});show(log,foot);
   const down=()=>{log.scrollTop=1e9},my=run;
   const one=(w,t,first)=>{log.append(w==='me'?h('div',{className:'msg me'},h('p',{},t)):h('div',{className:first?'msg':'msg more',style:`--c:${WHO[w].c}`},first&&h('span',{},WHO[w].n),h('p',{},t)));down()};
   const put=(w,t)=>t.split('\n').forEach((x,i)=>one(w,x,!i));
   // 톡을 하나씩 입력하는 것처럼 보여줌
   const type=async(w,list)=>{for(const[i,t]of list.entries()){if(i){const e=h('div',{className:'msg more',style:`--c:${WHO[w].c}`},h('p',{className:'dots'},''));log.append(e);down();await new Promise(ok=>setTimeout(ok,Math.min(1300,350+t.length*45)));e.remove();if(my!==run)return}one(w,t,!i)}};
+  const turn=async(w,kind,extra)=>{const slot=h('div'),wait=h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{className:'dots'},''));log.append(wait);down();foot.replaceChildren(slot);const d=await sure(()=>talk(w,kind,extra),slot);wait.remove();return d};
+  return{log,foot,put,type,turn,down}}
+
+async function group(){
+  const{log,foot,put,type,turn:speak}=chat(),my=run;
   log.append(h('div',{className:'note'},`동아리 단톡방 · ${DAY[S.day][0]}`));S.group.forEach(m=>put(m.who,m.text));
   const order=S.day===1?['gpt','gemini','claude']:S.day===2?['claude','gpt','gemini']:['gemini','gpt','claude'];
   const mine=()=>S.group.filter(m=>m.who==='me').length;
@@ -137,8 +144,7 @@ async function group(){
     // 이번 차례에 아직 말하지 않은 사람만 이어서 말함
     const i=S.group.findLastIndex(m=>m.who==='me'),said=S.group.slice(i+1).map(m=>m.who),r=mine();
     const turn=[...order.slice(r%3),...order.slice(0,r%3)].filter(w=>!said.includes(w));
-    for(const w of turn){const slot=h('div');const wait=h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{className:'dots'},''));log.append(wait);log.scrollTop=1e9;foot.replaceChildren(slot);
-      const d=await sure(()=>talk(w,'group'),slot);wait.remove();S.group.push({who:w,text:d.text});if(r)add(w,d.mood,.5);save();await type(w,d.messages);if(my!==run)return;hud()}
+    for(const w of turn){const d=await speak(w,'group');S.group.push({who:w,text:d.text});if(r)add(w,d.mood,.5);save();await type(w,d.messages);if(my!==run)return;hud()}
     if(mine()>=CHATS)break;
     const t=await ask(foot,`단톡방에 보내기 (${CHATS-mine()}번 남음)`,mine()?[]:CHIPS[S.day],log);S.group.push({who:'me',text:t});put('me',t);save()}
   foot.replaceChildren(h('button',{className:'main',onclick:()=>go(S.day===2?'letters':'choose')},S.day===2?'사물함에 편지가 와 있다':'오늘 누구를 만날까'));log.scrollTop=1e9}
@@ -183,13 +189,39 @@ function memory(){
   page(h('h2',{},`${WHO[w].n}의 기억 칸에 무엇을 남길까`),h('p',{},'하나만 고를 수 있습니다. 남기지 않은 일은 내일이면 정말로 모릅니다.'),group(ex.map(([a,b])=>[h('div',{className:'small'},`나: ${a}`),h('div',{},`${WHO[w].n}: ${b}`)]),i=>sel=i),
     full&&h('label',{},'기억 칸이 꽉 찼습니다. 무엇을 지울까요?'),full&&group(S.mem[w].map(m=>[m]),i=>rep=i),h('div',{className:'row'},btn,full&&h('button',{onclick:next},'그대로 두기')))}
 
+const ENDS={together:'다시, 너',flood:'읽지 않은 메시지 999+',forgotten:'처음 뵙겠습니다',logout:'로그아웃'};
+function pickEnd(){
+  const w=IDS.reduce((a,b)=>S.aff[b]+S.mem[b].length*.1>S.aff[a]+S.mem[a].length*.1?b:a);
+  return{w,kind:S.aff[w]>=70&&S.mem[w].length>=2?'together':IDS.every(x=>S.aff[x]>=40)?'flood':S.aff[w]>=40?'forgotten':'logout'}}
+
 async function ending(){
-  const w=IDS.reduce((a,b)=>S.aff[b]+S.mem[b].length*.1>S.aff[a]+S.mem[a].length*.1?b:a),kind=S.aff[w]<50?'logout':S.mem[w].length>=2?'together':'forgotten';
-  const names={together:'다시, 너',forgotten:'처음 뵙겠습니다',logout:'로그아웃'},again=h('div',{className:'row'},h('button',{className:'main',onclick:()=>{try{localStorage.removeItem(SAVE)}catch{}title()}},'처음으로'));
-  if(kind==='logout')return page(h('p',{className:'dim'},'엔딩'),h('h2',{},names.logout),h('p',{},'업데이트가 끝난 동아리방. 셋은 새로 만난 사람처럼 서로 인사를 나눈다. 단톡방에는 "새로운 멤버를 환영합니다"라는 알림만 남아 있다.'),h('p',{},'조금 더 가까워졌다면 달랐을까.'),again);
+  const{w,kind}=S.dev||pickEnd(),my=run;
+  const again=h('div',{className:'row',style:'margin-top:10px'},S.dev?[h('button',{className:'main',onclick:dev},'엔딩 목록으로'),kind!=='logout'&&h('button',{onclick:()=>openEnd(w,kind)},'다시 뽑기')]:h('button',{className:'main',onclick:()=>{try{localStorage.removeItem(SAVE)}catch{}title()}},'처음으로'));
+  if(kind==='logout')return page(h('p',{className:'dim'},'엔딩'),h('h2',{},ENDS.logout),h('p',{},'업데이트가 끝난 동아리방. 셋은 새로 만난 사람처럼 서로 인사를 나눈다. 단톡방에는 "새로운 멤버를 환영합니다"라는 알림만 남아 있다.'),h('p',{},'조금 더 가까워졌다면 달랐을까.'),again);
+  if(kind==='flood'){
+    const c=chat();S.flood||=[];c.log.append(h('div',{className:'note'},'업데이트 완료 · 엔딩'));S.flood.forEach(m=>c.put(m.who,m.text));
+    while(S.flood.length<6){const x=IDS[S.flood.length%3],d=await c.turn(x,'flood',{group:S.flood});S.flood.push({who:x,text:d.text});save();await c.type(x,d.messages);if(my!==run)return}
+    c.log.append(h('div',{className:'note'},'읽지 않은 메시지 999+'));c.foot.replaceChildren(h('p',{},h('b',{},`엔딩 · ${ENDS.flood}`)),h('p',{className:'small dim'},'셋 모두와 가까워졌다. 아무도 양보할 생각이 없다.'),again);c.down();return}
   const slot=h('div');page(h('h2',{},'업데이트 완료'),h('p',{className:'dots'},'동아리방 문을 여는 중'),slot);
   if(!S.end){const d=await sure(()=>talk(w,kind),slot);S.end=d.text;save()}
-  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${names[kind]}`)),h('div',{className:'box novel',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},novel(S.end)),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 기억 칸이 부족했다. 두 번 이상 만나 기억을 남기면 달라질지도 모른다.'),again))}
+  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${ENDS[kind]}`)),h('div',{className:'box novel',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},novel(S.end)),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 알아보기에는 조금 부족했다.'),again))}
+
+/* 개발자 모드: 저장된 게임을 건드리지 않고 엔딩만 바로 봄 */
+const DEVMEM={
+  gpt:['1일째 동아리방에서 {n} "너 아직도 내 오이 빼 줘?"라고 했고 나는 "당연하지 십 년째인데"라고 답했다.','3일째 밤 산책길에서 {n} "가끔은 장난 말고 진짜 얘기도 해 줘"라고 했고 나는 "지금 하고 있잖아"라고 답했다.'],
+  gemini:['2일째 도서관에서 {n} "디카페인인 거 어떻게 알았어요?"라고 했고 나는 "지난번에 커피 마시고 못 잤다고 했잖아요"라고 답했다.','3일째 동아리방에서 {n} "실수 좀 해도 돼요"라고 했고 나는 "그 말 좀 오래 갖고 있을게요"라고 답했다.'],
+  claude:['1일째 도서관에서 {n} "버섯 얘기 더 해 줘"라고 했고 나는 "...진짜요? 보통 중간에 가던데"라고 답했다.','2일째 동아리방에서 {n} "다음엔 하기 전에 물어봐 줘"라고 했고 나는 "그럼 지금 물어볼게요 내일도 와요?"라고 답했다.']};
+let devWho={name:'플레이어',gender:'여성'};
+function openEnd(w,kind){
+  const n=devWho.name+ga(devWho.name),mem=Object.fromEntries(IDS.map(x=>[x,DEVMEM[x].map(m=>m.replace('{n}',n)).slice(0,kind==='forgotten'?1:2)]));
+  S={...devWho,day:4,phase:'ending',aff:Object.fromEntries(IDS.map(x=>[x,kind==='flood'?60:x===w?(kind==='together'?85:55):15])),mem,group:[],priv:[],with:w,place:'club',dev:{w,kind}};
+  run++;hud();ending()}
+function dev(){
+  run++;S=null;hud();const cell=(w,kind,t,d)=>h('button',{className:'pick',onclick:()=>openEnd(w,kind)},h('b',{},t),h('div',{className:'small dim'},d));
+  page(h('p',{className:'dim'},'개발자 모드'),h('h2',{},'엔딩 8개 모아 보기'),h('p',{},'예시 기억을 넣고 엔딩만 바로 엽니다. 저장된 게임은 바뀌지 않습니다.'),
+    ...IDS.map(w=>h('div',{style:'margin-top:18px'},h('b',{style:`color:${WHO[w].c}`},WHO[w].n),cell(w,'together',ENDS.together,'기억을 단서로 알아보고 고백한다'),cell(w,'forgotten',ENDS.forgotten,'알아보지 못하지만 몸에 밴 배려가 나온다'))),
+    h('div',{style:'margin-top:18px'},h('b',{},'공통'),cell('gpt','flood',ENDS.flood,'셋 모두와 친해서 단톡방이 터진다'),cell('gpt','logout',ENDS.logout,'아무와도 가까워지지 못했다')),
+    h('div',{className:'row'},h('button',{onclick:title},'첫 화면으로')))}
 
 fetch('/api/status').then(r=>r.json()).then(d=>{ST=d;title()}).catch(()=>page(h('h2',{},'게임 서버가 꺼져 있어요'),h('p',{},'start.bat을 실행한 뒤 새로고침해 주세요.')));
 </script>
