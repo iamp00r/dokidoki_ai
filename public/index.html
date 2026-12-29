@@ -38,7 +38,7 @@ input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);bor
 .chat{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px;background:#dfe7ee}
 .msg{max-width:min(78%,560px);align-self:flex-start}.msg span{display:block;font-size:14px;font-weight:700;color:var(--c);margin-bottom:2px}
 .msg p{background:#fff;padding:9px 14px;border-radius:4px 14px 14px 14px;white-space:pre-wrap}
-.msg.me{align-self:flex-end}.msg.me p{background:#ffe07a;border-radius:14px 4px 14px 14px}
+.msg.more{margin-top:-7px}.msg.more p{border-radius:14px}.msg.me{align-self:flex-end}.msg.me p{background:#ffe07a;border-radius:14px 4px 14px 14px}
 .note{align-self:center;text-align:center;font-size:14px;color:#3d4756;background:#ffffffb8;padding:6px 14px;border-radius:6px;max-width:92%}
 .foot{padding:12px 18px 16px;background:#fff;border-top:1px solid var(--line)}
 [hidden]{display:none!important}form{display:flex;gap:8px}form input{flex:1;min-width:0}
@@ -65,7 +65,7 @@ input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);bor
 <body>
 <div id="app"><header id="hud" hidden></header><main id="main"></main></div>
 <script>
-const WHO={gpt:{n:'챗지피티',c:'var(--gpt)',d:'말 많은 소꿉친구'},gemini:{n:'제미나이',c:'var(--gemini)',d:'다정한 연상 선배'},claude:{n:'클로드',c:'var(--claude)',d:'무뚝뚝한 너드'}};
+const WHO={gpt:{n:'챗지피티',c:'var(--gpt)',d:'말 많은 소꿉친구'},gemini:{n:'제미나이',c:'var(--gemini)',d:'다정한 연상 선배'},claude:{n:'클로드',c:'var(--claude)',d:'낯가리는 너드'}};
 const IDS=Object.keys(WHO),PLACES={club:'동아리방',library:'도서관',night:'밤 산책길'};
 const FACE={'무덤덤':'basic','편안':'smile','서운':'sad','설렘':'love'},POINT={'설렘':8,'편안':5,'무덤덤':2,'서운':-4};
 const DAY={1:['동아리 첫 모임','소꿉친구 챗지피티 손에 이끌려 동아리에 들어왔다. 부원은 사람 모습을 한 AI 셋. 그런데 공지가 하나 떴다. "3일 뒤 정기 업데이트. 기억 칸 2개를 제외한 모든 기억이 초기화됩니다."'],2:['부탁한 적 없는 목차','아침부터 알림이 쌓여 있다. 클로드가 내 과제 목차를 짜서 단톡방에 올렸다. 물론 부탁한 적은 없다.'],3:['업데이트 전날','내일이면 기억 칸에 남은 것만 빼고 모두 사라진다. 오늘이 마지막이다.']};
@@ -121,7 +121,11 @@ function day(){S.group=[];S.priv=[];const[t,d]=DAY[S.day];page(h('p',{className:
 
 async function group(){
   const log=h('div',{className:'chat','aria-live':'polite'}),foot=h('div',{className:'foot'});show(log,foot);
-  const put=(w,t)=>{log.append(w==='me'?h('div',{className:'msg me'},h('p',{},t)):h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{},t)));log.scrollTop=1e9};
+  const down=()=>{log.scrollTop=1e9},my=run;
+  const one=(w,t,first)=>{log.append(w==='me'?h('div',{className:'msg me'},h('p',{},t)):h('div',{className:first?'msg':'msg more',style:`--c:${WHO[w].c}`},first&&h('span',{},WHO[w].n),h('p',{},t)));down()};
+  const put=(w,t)=>t.split('\n').forEach((x,i)=>one(w,x,!i));
+  // 톡을 하나씩 입력하는 것처럼 보여줌
+  const type=async(w,list)=>{for(const[i,t]of list.entries()){if(i){const e=h('div',{className:'msg more',style:`--c:${WHO[w].c}`},h('p',{className:'dots'},''));log.append(e);down();await new Promise(ok=>setTimeout(ok,Math.min(1300,350+t.length*45)));e.remove();if(my!==run)return}one(w,t,!i)}};
   log.append(h('div',{className:'note'},`동아리 단톡방 · ${DAY[S.day][0]}`));S.group.forEach(m=>put(m.who,m.text));
   const order=S.day===1?['gpt','gemini','claude']:S.day===2?['claude','gpt','gemini']:['gemini','gpt','claude'];
   const mine=()=>S.group.filter(m=>m.who==='me').length;
@@ -130,7 +134,7 @@ async function group(){
     const i=S.group.findLastIndex(m=>m.who==='me'),said=S.group.slice(i+1).map(m=>m.who),r=mine();
     const turn=[...order.slice(r%3),...order.slice(0,r%3)].filter(w=>!said.includes(w));
     for(const w of turn){const slot=h('div');const wait=h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{className:'dots'},''));log.append(wait);log.scrollTop=1e9;foot.replaceChildren(slot);
-      const d=await sure(()=>talk(w,'group'),slot);wait.remove();S.group.push({who:w,text:d.text});put(w,d.text);if(r)add(w,d.mood,.5);save();hud()}
+      const d=await sure(()=>talk(w,'group'),slot);wait.remove();S.group.push({who:w,text:d.text});if(r)add(w,d.mood,.5);save();await type(w,d.messages);if(my!==run)return;hud()}
     if(mine()>=CHATS)break;
     const t=await ask(foot,`단톡방에 보내기 (${CHATS-mine()}번 남음)`,mine()?[]:CHIPS[S.day],log);S.group.push({who:'me',text:t});put('me',t);save()}
   foot.replaceChildren(h('button',{className:'main',onclick:()=>go(S.day===2?'letters':'choose')},S.day===2?'사물함에 편지가 와 있다':'오늘 누구를 만날까'));log.scrollTop=1e9}
@@ -167,7 +171,7 @@ async function priv(){
 function memory(){
   const w=S.with,ex=[];S.priv.forEach((m,i)=>{if(m.who==='me'&&S.priv[i+1])ex.push([m.text,S.priv[i+1].text])});
   let sel=null,rep=null;const full=S.mem[w].length>=2;
-  const btn=h('button',{className:'main',disabled:true,onclick:()=>{const t=`${S.day}일째 ${PLACES[S.place]}에서 ${S.name}${ga(S.name)} "${ex[sel][0]}"라고 했고, 나는 "${ex[sel][1]}"라고 답했다.`;if(full)S.mem[w][rep]=t;else S.mem[w].push(t);next()}},'이 순간을 남기기'),ok=()=>btn.disabled=sel===null||(full&&rep===null);
+  const btn=h('button',{className:'main',disabled:true,onclick:()=>{const t=`${S.day}일째 ${PLACES[S.place]}에서 ${S.name}${ga(S.name)} "${ex[sel][0]}"라고 했고 나는 "${ex[sel][1]}"라고 답했다.`;if(full)S.mem[w][rep]=t;else S.mem[w].push(t);next()}},'이 순간을 남기기'),ok=()=>btn.disabled=sel===null||(full&&rep===null);
   const next=()=>{S.day++;go(S.day>3?'ending':'day')};
   const group=(items,set)=>{const b=h('div',{},items.map((k,i)=>h('button',{className:'pick','aria-pressed':'false',onclick:()=>{set(i);[...b.children].forEach((x,j)=>x.setAttribute('aria-pressed',String(i===j)));ok()}},k)));return b};
   page(h('h2',{},`${WHO[w].n}의 기억 칸에 무엇을 남길까`),h('p',{},'하나만 고를 수 있습니다. 남기지 않은 일은 내일이면 정말로 모릅니다.'),group(ex.map(([a,b])=>[h('div',{className:'small'},`나: ${a}`),h('div',{},`${WHO[w].n}: ${b}`)]),i=>sel=i),

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
+import { tidy } from './tidy.js';
 import { CHARACTERS, PLACES, TOPICS, PRACTICE } from './characters.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -32,9 +33,9 @@ const clients = {
 
 const MOODS = ['설렘', '편안', '무덤덤', '서운'];
 const SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['text', 'mood'],
+  type: 'object', additionalProperties: false, required: ['messages', 'mood'],
   properties: {
-    text: { type: 'string', description: '캐릭터가 하는 말' },
+    messages: { type: 'array', items: { type: 'string' }, description: '캐릭터가 보내는 말. 단톡방에서는 톡 하나가 항목 하나, 그 밖에는 항목 하나' },
     mood: { type: 'string', enum: MOODS, description: '플레이어의 말을 듣고 캐릭터가 느낀 마음' }
   }
 };
@@ -45,7 +46,8 @@ function parseReply(raw) {
   const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
   try {
     const o = JSON.parse(raw.slice(a, b + 1));
-    if (typeof o.text === 'string' && o.text.trim()) return { text: o.text.trim(), mood: MOODS.includes(o.mood) ? o.mood : '무덤덤' };
+    const list = (Array.isArray(o.messages) ? o.messages : []).filter(m => typeof m === 'string' && m.trim());
+    if (list.length) return { messages: list, mood: MOODS.includes(o.mood) ? o.mood : '무덤덤' };
   } catch {}
   return null;
 }
@@ -79,12 +81,25 @@ const CALL = {
   }
 };
 
+// 톡 개수를 맞추고 문장 부호를 정리합니다.
+function finish(s, reply) {
+  const names = [s.name, ...Object.values(CHARACTERS).map(c => c.name)];
+  let list = reply.messages;
+  if (s.kind === 'group') {
+    const max = CHARACTERS[s.who].max;
+    list = list.flatMap(m => m.split(/\n+/)).filter(m => m.trim());
+    if (list.length > max) list = [...list.slice(0, max - 1), list.slice(max - 1).join(' ')];
+  } else list = [list.join(' ')];
+  list = list.map(m => tidy(m, names)).filter(Boolean);
+  return { messages: list, text: list.join('\n'), mood: reply.mood, live: reply.live };
+}
+
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const stageOf = a => (a >= 70 ? 2 : a >= 30 ? 1 : 0);
 
 function readState(b) {
   if (!Object.hasOwn(CHARACTERS, b.who) || !['group', 'private', 'letter', 'together', 'forgotten'].includes(b.kind)) throw new UserError('잘못된 요청이에요.');
-  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: clip(m?.text, 600) }));
+  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 600)).filter(Boolean).slice(0, 8).join('\n') }));
   return {
     who: b.who, kind: b.kind,
     name: clip(b.name, 12) || '플레이어', gender: b.gender === '남성' ? '남성' : '여성',
@@ -99,17 +114,22 @@ function readState(b) {
 function buildPrompt(s) {
   const c = CHARACTERS[s.who];
   const others = Object.keys(CHARACTERS).filter(k => k !== s.who).map(k => CHARACTERS[k].name).join(', ');
-  const show = l => l.map(m => `${m.who === 'me' ? s.name : CHARACTERS[m.who].name}: ${m.text}`).join('\n');
+  const show = l => l.flatMap(m => m.text.split('\n').map(t => `${m.who === 'me' ? s.name : CHARACTERS[m.who].name}: ${t}`)).join('\n');
   const system = `너는 연애 시뮬레이션 게임 "두근두근 컨텍스트 윈도우"의 등장인물 "${c.name}"이다. 한국어로만 말한다.
 배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학 동아리에 들어왔다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다.`}
 플레이어: ${s.name}, 20대 ${s.gender} 대학생.
 
 [${c.name}]
-${c.sheet}
+${c.sheet.replaceAll("{이름}", s.name)}
 플레이어와 지금의 거리: ${c.stages[stageOf(s.aff)]}
 
 [규칙]
 - ${c.name}의 대사만 쓴다. 이름표, 따옴표, 행동 지문, 해설은 쓰지 않는다.
+- 20대가 실제로 하는 말처럼 쓴다. 상황이나 공지를 설명하거나 요약하지 않는다. "합리적", "기준으로", "담당하다", "확인해 주면 된다" 같은 보고서 말투는 쓰지 않는다.
+- 쉼표는 단어를 나열할 때만 쓴다. 숨 쉬는 자리나 부르는 말 뒤에는 쓰지 않는다.
+- 메시지의 맨 마지막 온점은 뺀다. 중간 문장의 온점은 써도 된다.
+- 긴 줄표(—)는 절대 쓰지 않는다.
+- 시트에 있는 예시는 느낌만 참고하고 그대로 쓰지 않는다.
 - 플레이어의 대사나 행동을 대신 쓰지 않는다.
 - 기억과 대화에 없는 지난 며칠의 일을 아는 척하지 않는다. 모르면 모른다고 한다.
 - 수위는 설레는 로맨스까지만. 성적인 내용은 자연스럽게 화제를 돌린다.
@@ -117,22 +137,24 @@ ${c.sheet}
 - mood에는 플레이어의 마지막 말을 듣고 ${c.name}가 실제로 느낄 마음을 솔직하게 고른다. 무례하거나 성의 없는 말이면 서운, 평범하면 무덤덤, 마음이 놓이면 편안, 정말 가슴이 뛰었을 때만 설렘.`;
 
   const mem = s.memories.length ? s.memories.map((m, i) => `${i + 1}. ${m}`).join('\n') : '(없음)';
+  const one = 'messages에는 항목 하나만 넣는다.';
   let input;
   if (s.kind === 'letter') {
-    input = `[기억 칸]\n${mem}\n\n업데이트 전에 ${s.name}에게 전하고 싶은 말을 익명 편지로 쓴다. 플레이어가 누가 썼는지 맞히는 놀이다.
-4~5문장, 정중한 "~습니다"체로 쓴다. 이름이나 회사, 소꿉친구인지 선배인지처럼 바로 들통날 말은 쓰지 않는다. 대신 너다운 생각과 마음이 은근히 드러나게 한다.`;
+    input = `[기억 칸]\n${mem}\n\n업데이트 전에 ${s.name}에게 전하고 싶은 말을 편지로 쓴다. 이름을 안 적는 편지라 플레이어가 글만 보고 누가 썼는지 맞힌다.
+이 편지의 문체: ${c.letter}
+4~6문장. 너만 쓸 수 있는 문체와 구체적인 장면으로 쓴다. "잊어도 기억하겠다" 같은 흔한 이별 편지 문장은 쓰지 않는다. 이름이나 회사, 소꿉친구인지 선배인지는 직접 밝히지 않는다. ${one}`;
   } else if (s.kind === 'together') {
-    input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n동아리방에 플레이어 ${s.name}이(가) 들어왔다. 남은 기억을 단서로 알아보고, 너답게 고백한다. 기억 속 내용을 구체적으로 한 번 언급한다. 3~5문장.`;
+    input = `업데이트가 끝난 아침. 너에게는 아래 기억만 남아 있다.\n${mem}\n\n동아리방에 플레이어 ${s.name}이(가) 들어왔다. 남은 기억을 단서로 알아보고, 너답게 고백한다. 기억 속 내용을 구체적으로 한 번 언급한다. 3~5문장. ${one}`;
   } else if (s.kind === 'forgotten') {
-    input = `업데이트가 끝난 아침. 너는 플레이어 ${s.name}을(를) 알아보지 못한다. 남은 기억의 조각은 이것뿐이다.\n${mem}\n\n동아리방에 들어온 ${s.name}에게 처음 만난 사람처럼 인사한다. 그런데 이유 없이 몸에 밴 배려나 익숙함이 하나 튀어나온다. 플레이어의 이름은 부르지 않는다. 3~4문장.`;
+    input = `업데이트가 끝난 아침. 너는 플레이어 ${s.name}을(를) 알아보지 못한다. 남은 기억의 조각은 이것뿐이다.\n${mem}\n\n동아리방에 들어온 ${s.name}에게 처음 만난 사람처럼 인사한다. 그런데 이유 없이 몸에 밴 배려나 익숙함이 하나 튀어나온다. 플레이어의 이름은 부르지 않는다. 3~4문장. ${one}`;
   } else if (s.kind === 'group') {
-    input = `[기억 칸]\n${mem}\n\n[상황] ${s.day}일째 아침, 네 명이 있는 단톡방. ${TOPICS[s.day]}\n\n[오늘의 단톡방]\n${show(s.group) || '(아직 아무도 말하지 않았다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. 바로 앞에서 다른 사람이 한 말에 끼어들거나 받아쳐도 좋다. 이미 나온 말은 반복하지 않는다.`;
+    input = `[기억 칸]\n${mem}\n\n[상황] ${s.day}일째 아침, 네 명이 있는 단톡방. ${TOPICS[s.day]}\n\n[오늘의 단톡방]\n${show(s.group) || '(아직 아무도 말하지 않았다)'}\n\n다음으로 ${c.name}가 보낼 메시지를 쓴다. 바로 앞에서 다른 사람이 한 말에 끼어들거나 받아쳐도 좋다. 이미 나온 말은 반복하지 않는다.\n\n[톡 보내는 방식]\n${c.chat}`;
   } else {
     const turns = s.priv.filter(m => m.who === 'me').length;
     let cue = '';
     if (s.who === 'gemini' && turns === 3 && s.day > 1) cue = '\n이번 대사에서는 자존감이 낮은 모습을 한 문장만 살짝 들킨다. 바로 수습한다.';
-    if (s.who === 'claude' && turns === 3) cue = '\n이번 대사에서는 플레이어가 부탁하지 않은 일을 이미 알아서 처리해 뒀다고 통보한다. 대화 내용과 관련된 일로 고른다.';
-    input = `[기억 칸]\n${mem}\n\n[오늘 단톡방에서 있었던 일]\n${show(s.group) || '(없음)'}\n\n[상황] ${s.day}일째 ${s.place}. ${s.name}과 둘만 있다.\n\n[지금까지의 대화]\n${show(s.priv) || '(아직 시작하지 않았다. 네가 먼저 말을 건다.)'}\n\n${c.name}의 다음 대사를 쓴다.${cue}`;
+    if (s.who === 'claude' && turns === 3) cue = '\n이번 대사에서는 플레이어가 부탁하지 않은 일을 이미 혼자 해 놨다고 슬쩍 말한다. 조금 머쓱해하지만 그게 맞다는 생각은 안 굽힌다. 대화 내용과 관련된 일로 고른다.';
+    input = `[기억 칸]\n${mem}\n\n[오늘 단톡방에서 있었던 일]\n${show(s.group) || '(없음)'}\n\n[상황] ${s.day}일째 ${s.place}. ${s.name}과 둘만 있다.\n\n[지금까지의 대화]\n${show(s.priv) || '(아직 시작하지 않았다. 네가 먼저 말을 건다.)'}\n\n${c.name}의 다음 대사를 쓴다. 얼굴을 보고 하는 말이다. ${one}\n${c.solo}${cue}`;
   }
   return { system, input };
 }
@@ -141,9 +163,9 @@ function practice(s) {
   const p = PRACTICE[s.who];
   const last = (s.kind === 'group' ? s.group : s.priv).filter(m => m.who === 'me').at(-1)?.text || '';
   const mood = /싫|꺼져|별로|짜증/.test(last) ? '서운' : /좋아해|보고 싶|설레/.test(last) ? '설렘' : last ? '편안' : '무덤덤';
-  if (s.kind === 'group') return { text: p.group[s.day][Math.min(2, s.group.filter(m => m.who === s.who).length)], mood };
-  if (s.kind === 'private') return { text: p.private[Math.min(6, s.priv.filter(m => m.who === s.who).length)], mood };
-  return { text: p[s.kind], mood: '편안' };
+  if (s.kind === 'group') return { messages: p.group[s.day][Math.min(2, s.group.filter(m => m.who === s.who).length)], mood };
+  if (s.kind === 'private') return { messages: [p.private[Math.min(6, s.priv.filter(m => m.who === s.who).length)]], mood };
+  return { messages: [p[s.kind]], mood: '편안' };
 }
 
 function explain(who, err) {
@@ -156,12 +178,12 @@ function explain(who, err) {
 
 async function talk(body) {
   const s = readState(body);
-  if (!clients[s.who]) return { ...practice(s), live: false };
+  if (!clients[s.who]) return finish(s, { ...practice(s), live: false });
   const { system, input } = buildPrompt(s);
   try {
     for (let i = 0; i < 2; i++) {
       const hit = (await CALL[s.who](system, input)).map(parseReply).find(Boolean);
-      if (hit) return { ...hit, live: true };
+      if (hit) return finish(s, { ...hit, live: true });
     }
   } catch (err) {
     console.error(`[${s.who}] ${err?.status || ''} ${String(err?.message || err).slice(0, 300)}`);
