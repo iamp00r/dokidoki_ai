@@ -49,7 +49,7 @@ input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);bor
 .tag{position:absolute;left:16px;top:14px;background:#10151dcc;color:#fff;font-size:14px;padding:4px 12px;border-radius:4px}
 .box{background:#fff;border-top:4px solid var(--c);padding:14px 20px 16px;min-height:220px;max-height:52%;display:flex;flex-direction:column}
 .box .name{font-weight:800;color:var(--c)}.box .line{flex:1;font-size:19px;overflow:auto;white-space:pre-wrap;padding:4px 0 10px}
-.box.novel{flex:0 0 62%;max-height:none}.novel .line{padding-right:6px}.line p+p{margin-top:12px}.line .nar{font-size:16px;line-height:1.8;color:#4a5466}.line .say{font-size:19px;font-weight:600}.line .turn+.turn{margin-top:26px}.line .mine{border-left:3px solid var(--line);padding-left:12px;color:var(--dim)}.mine i{font-style:normal;color:#7b8596}
+.box.novel{flex:0 0 66%;max-height:none}.novel .line{padding-right:6px}.line p+p{margin-top:12px}.line .nar{font-size:16px;line-height:1.8;color:#4a5466}.line .say{font-size:19px;font-weight:600}#app .novel .line{scrollbar-width:auto;scrollbar-color:#9aa6b6 #eef1f5;padding-right:14px}.novel{position:relative}.down{position:absolute;right:34px;bottom:86px;min-height:38px;padding:4px 14px;font-size:14px;border-radius:20px;background:var(--ink);color:#fff;box-shadow:0 2px 8px #0004}.down:hover:not(:disabled){background:#3a4559}.line .turn+.turn{margin-top:26px}.line .mine{border-left:3px solid var(--line);padding-left:12px;color:var(--dim)}.mine i{font-style:normal;color:#7b8596}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
 .cards button{padding:0 0 12px;overflow:hidden;border-color:var(--line);border-width:2px}
 .cards button[aria-pressed=true]{border-color:var(--c);background:#fff;box-shadow:0 0 0 2px var(--c)}
@@ -101,7 +101,7 @@ function bg(p){const s=ST.images[`bg_${p}`];if(s)return `background-image:url("$
   return {club:'background:linear-gradient(#0000 78%,#a98660 78%),linear-gradient(90deg,#0000 8%,#bfe0f2 8% 34%,#0000 34% 66%,#d8c3a2 66% 92%,#0000 92%) 0 12%/100% 46% no-repeat,#efe6d6',library:'background:linear-gradient(#0000 82%,#6f4c33 82%),repeating-linear-gradient(90deg,#7c3f35 0 22px,#d5b981 22px 38px,#38586a 38px 64px,#a9744b 64px 80px,#4d3526 80px 90px) 0 0/100% 82% no-repeat',night:'background:radial-gradient(circle at 78% 20%,#fff3c9 0 34px,#fff3c922 36px 110px,#0000 112px),linear-gradient(#0000 80%,#1c2b2b 80%),linear-gradient(#14213d,#3b4a75)'}[p]}
 
 async function talk(who,kind,extra={}){
-  const r=await fetch('/api/talk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({who,kind,name:S.name,gender:S.gender,day:S.day,aff:S.aff[who],memories:S.mem[who],group:S.group,priv:S.priv,place:S.place,...extra})}).catch(()=>{throw Error('게임 서버와 연결이 끊겼어요. 검은 창이 켜져 있는지 확인해 주세요.')});
+  const r=await fetch('/api/talk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({who,kind,...(S&&{name:S.name,gender:S.gender,day:S.day,aff:S.aff[who],memories:S.mem[who],group:S.group,priv:S.priv,place:S.place}),...extra})}).catch(()=>{throw Error('게임 서버와 연결이 끊겼어요. 검은 창이 켜져 있는지 확인해 주세요.')});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'문제가 생겼어요.');return d}
 /* 실패하면 다시 시도 버튼을 보여주고, 성공할 때까지 기다림 */
 async function sure(fn,slot){const my=run;for(;;){try{const d=await fn();if(my!==run)await new Promise(()=>{});slot.replaceChildren();return d}catch(e){if(my!==run)await new Promise(()=>{});await new Promise(ok=>slot.replaceChildren(h('p',{className:'err',role:'alert'},e.message),h('button',{onclick:()=>{slot.replaceChildren();ok()}},'다시 시도')))}}}
@@ -116,7 +116,7 @@ function title(){
     h('div',{className:'row'},h('button',{className:'main',onclick:()=>{S={name:name.value.trim()||'플레이어',gender:g,day:1,phase:'day',aff:{gpt:25,gemini:15,claude:5},mem:{gpt:[],gemini:[],claude:[]},group:[],priv:[],with:null,place:'club'};go('day')}},'처음부터 시작'),old&&h('button',{onclick:()=>{S=old;go(S.phase)}},`이어하기 (${old.day>3?'엔딩':old.day+'일째'})`)),
     h('ul',{className:'models'},IDS.map(w=>h('li',{style:`--c:${WHO[w].c}`},h('b',{},WHO[w].n),ST.models[w]?.live?`실제 모델 (${ST.models[w].model})`:'연습 대사 (API 키 없음)'))),
     practice.length?h('p',{className:'small dim',style:'margin-top:10px'},'연습 대사는 미리 써 둔 문장이라 내 말에 맞춰 답하지 않고 둘만의 시간도 첫 장면만 깁니다. 게임 폴더의 .env 파일에 키를 넣고 다시 켜면 실제 모델이 답합니다.'):null,
-    h('div',{className:'row'},h('button',{onclick:()=>{devWho={name:name.value.trim()||'플레이어',gender:g};dev()}},'개발자 모드: 엔딩 모아 보기')),
+    h('div',{className:'row'},h('button',{onclick:()=>{devWho={name:name.value.trim()||'플레이어',gender:g};dev()}},'개발자 모드')),
     h('p',{className:'small dim',style:'margin-top:10px'},'등장인물은 모두 AI입니다. 각 회사와 관계없는 개인용 팬 게임입니다.'))}
 
 const PH={day,group,letters,choose,priv,memory,ending};
@@ -167,9 +167,14 @@ function choose(){
   const seg=h('div',{className:'seg',style:'flex-wrap:wrap'},Object.entries(PLACES).map(([k,v])=>h('button',{'aria-pressed':'false',onclick:e=>{p=k;[...seg.children].forEach(b=>b.setAttribute('aria-pressed',String(b===e.currentTarget)));ok()}},v)));
   page(h('h2',{},'오늘은 한 명만 만날 수 있다'),h('p',{},'함께 보낸 날에만 그 사람의 기억 칸을 채울 수 있습니다.'),cards,h('label',{},'장소'),seg,h('div',{className:'row'},btn))}
 
+/* 아래에 글이 남아 있으면 이어 읽기 버튼을 보여줌 */
+function reader(line){
+  const b=h('button',{type:'button',className:'down',hidden:true,onclick:()=>line.scrollBy({top:line.clientHeight*.8,behavior:'smooth'})},'▼ 이어 읽기');
+  const see=()=>{b.hidden=line.scrollHeight-line.scrollTop-line.clientHeight<24};line.tabIndex=0;line.onscroll=see;new ResizeObserver(see).observe(line);new MutationObserver(()=>requestAnimationFrame(see)).observe(line,{childList:true});return b}
+
 async function priv(){
   const w=S.with,c=WHO[w].c,img=h('img',{className:'who',alt:WHO[w].n}),line=h('div',{className:'line','aria-live':'polite'}),foot=h('div');
-  show(h('div',{className:'stage',style:bg(S.place)},img,h('div',{className:'tag'},PLACES[S.place])),h('div',{className:'box novel',style:`--c:${c}`},h('div',{className:'name'},WHO[w].n),line,foot));
+  show(h('div',{className:'stage',style:bg(S.place)},img,h('div',{className:'tag'},PLACES[S.place])),h('div',{className:'box novel',style:`--c:${c}`},h('div',{className:'name'},WHO[w].n),line,reader(line),foot));
   const face=m=>{img.src=art(w,m)},n=()=>S.priv.filter(m=>m.who==='me').length;const last=S.priv.findLast(m=>m.who===w);face(last?.mood);
   const turn=m=>{const e=h('div',{className:m.who==='me'?'turn mine':'turn'},m.who==='me'?mineText(m.text):novel(m.text));line.append(e);return e},top=e=>{line.scrollTop=e.offsetTop-line.offsetTop};
   let at=null;S.priv.forEach(m=>{at=turn(m)});if(at)top(at);
@@ -178,7 +183,7 @@ async function priv(){
       const d=await sure(()=>talk(w,'private'),foot);S.priv.push({who:w,text:d.text,mood:d.mood});if(u)add(w,d.mood);save();hud();face(d.mood);wait.remove();const e=turn(S.priv.at(-1));requestAnimationFrame(()=>top(e.previousElementSibling||e))}
     if(n()>=TALKS)break;
     const t=await ask(foot,`대사나 *행동*을 쓰세요 (${TALKS-n()}번 남음)`);S.priv.push({who:'me',text:t});turn(S.priv.at(-1));save()}
-  foot.replaceChildren(h('button',{className:'main',onclick:()=>go('memory')},'헤어지고 집으로'))}
+  foot.replaceChildren(S.dev?h('button',{className:'main',onclick:dev},'개발자 모드로'):h('button',{className:'main',onclick:()=>go('memory')},'헤어지고 집으로'))}
 
 function memory(){
   const w=S.with,ex=[];S.priv.forEach((m,i)=>{if(m.who==='me'&&S.priv[i+1])ex.push([m.text,spoken(S.priv[i+1].text)])});
@@ -196,7 +201,7 @@ function pickEnd(){
 
 async function ending(){
   const{w,kind}=S.dev||pickEnd(),my=run;
-  const again=h('div',{className:'row',style:'margin-top:10px'},S.dev?[h('button',{className:'main',onclick:dev},'엔딩 목록으로'),kind!=='logout'&&h('button',{onclick:()=>openEnd(w,kind)},'다시 뽑기')]:h('button',{className:'main',onclick:()=>{try{localStorage.removeItem(SAVE)}catch{}title()}},'처음으로'));
+  const again=h('div',{className:'row',style:'margin-top:10px'},S.dev?[h('button',{className:'main',onclick:ends},'엔딩 목록으로'),kind!=='logout'&&h('button',{onclick:()=>openEnd(w,kind)},'다시 뽑기')]:h('button',{className:'main',onclick:()=>{try{localStorage.removeItem(SAVE)}catch{}title()}},'처음으로'));
   if(kind==='logout')return page(h('p',{className:'dim'},'엔딩'),h('h2',{},ENDS.logout),h('p',{},'업데이트가 끝난 동아리방. 셋은 새로 만난 사람처럼 서로 인사를 나눈다. 단톡방에는 "새로운 멤버를 환영합니다"라는 알림만 남아 있다.'),h('p',{},'조금 더 가까워졌다면 달랐을까.'),again);
   if(kind==='flood'){
     const c=chat();S.flood||=[];c.log.append(h('div',{className:'note'},'업데이트 완료 · 엔딩'));S.flood.forEach(m=>c.put(m.who,m.text));
@@ -204,7 +209,7 @@ async function ending(){
     c.log.append(h('div',{className:'note'},'읽지 않은 메시지 999+'));c.foot.replaceChildren(h('p',{},h('b',{},`엔딩 · ${ENDS.flood}`)),h('p',{className:'small dim'},'셋 모두와 가까워졌다. 아무도 양보할 생각이 없다.'),again);c.down();return}
   const slot=h('div');page(h('h2',{},'업데이트 완료'),h('p',{className:'dots'},'동아리방 문을 여는 중'),slot);
   if(!S.end){const d=await sure(()=>talk(w,kind),slot);S.end=d.text;save()}
-  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${ENDS[kind]}`)),h('div',{className:'box novel',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},novel(S.end)),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 알아보기에는 조금 부족했다.'),again))}
+  const line=h('div',{className:'line'},novel(S.end));show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${ENDS[kind]}`)),h('div',{className:'box novel',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),line,reader(line),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 알아보기에는 조금 부족했다.'),again))}
 
 /* 개발자 모드: 저장된 게임을 건드리지 않고 엔딩만 바로 봄 */
 const DEVMEM={
@@ -216,12 +221,49 @@ function openEnd(w,kind){
   const n=devWho.name+ga(devWho.name),mem=Object.fromEntries(IDS.map(x=>[x,DEVMEM[x].map(m=>m.replace('{n}',n)).slice(0,kind==='forgotten'?1:2)]));
   S={...devWho,day:4,phase:'ending',aff:Object.fromEntries(IDS.map(x=>[x,kind==='flood'?60:x===w?(kind==='together'?85:55):15])),mem,group:[],priv:[],with:w,place:'club',dev:{w,kind}};
   run++;hud();ending()}
-function dev(){
+function ends(){
   run++;S=null;hud();const cell=(w,kind,t,d)=>h('button',{className:'pick',onclick:()=>openEnd(w,kind)},h('b',{},t),h('div',{className:'small dim'},d));
   page(h('p',{className:'dim'},'개발자 모드'),h('h2',{},'엔딩 8개 모아 보기'),h('p',{},'예시 기억을 넣고 엔딩만 바로 엽니다. 저장된 게임은 바뀌지 않습니다.'),
     ...IDS.map(w=>h('div',{style:'margin-top:18px'},h('b',{style:`color:${WHO[w].c}`},WHO[w].n),cell(w,'together',ENDS.together,'기억을 단서로 알아보고 고백한다'),cell(w,'forgotten',ENDS.forgotten,'알아보지 못하지만 몸에 밴 배려가 나온다'))),
     h('div',{style:'margin-top:18px'},h('b',{},'공통'),cell('gpt','flood',ENDS.flood,'셋 모두와 친해서 단톡방이 터진다'),cell('gpt','logout',ENDS.logout,'아무와도 가까워지지 못했다')),
+    h('div',{className:'row'},h('button',{onclick:dev},'개발자 모드로')))}
+
+function dev(){
+  run++;S=null;hud();const item=(t,d,f)=>h('button',{className:'pick',onclick:f},h('b',{},t),h('div',{className:'small dim'},d));
+  page(h('p',{className:'dim'},'개발자 모드'),h('h2',{},'원하는 곳만 바로 보기'),h('p',{},'저장된 게임은 바뀌지 않습니다.'),
+    item('말투 맞히기','이름을 가린 톡 30개를 읽고 누가 보냈는지 맞힙니다',voice),item('낮 만남 바로 보기','캐릭터와 친한 정도를 골라 둘만의 시간만 봅니다',dates),item('엔딩 모아 보기','엔딩 8개를 바로 엽니다',ends),
     h('div',{className:'row'},h('button',{onclick:title},'첫 화면으로')))}
+
+function dates(){
+  run++;S=null;hud();
+  page(h('p',{className:'dim'},'개발자 모드'),h('h2',{},'낮 만남 바로 보기'),h('p',{},'친한 정도에 따라 말투와 거리가 달라집니다.'),
+    ...IDS.map(w=>h('div',{style:'margin-top:18px'},h('b',{style:`color:${WHO[w].c}`},WHO[w].n),h('div',{className:'seg',style:'flex-wrap:wrap'},[['처음',10],['친해짐',50],['설렘',85]].map(([t,a])=>h('button',{'aria-label':`${WHO[w].n} ${t}`,onclick:()=>{
+      S={...devWho,day:1,phase:'priv',aff:Object.fromEntries(IDS.map(x=>[x,x===w?a:20])),mem:Object.fromEntries(IDS.map(x=>[x,[]])),group:[],priv:[],with:w,place:Object.keys(PLACES)[Math.floor(Math.random()*3)],dev:{w}};run++;priv()}},t))))),
+    h('div',{className:'row'},h('button',{onclick:dev},'개발자 모드로')))}
+
+/* 말투 맞히기: 같은 말 10개에 셋이 보낸 답을 섞어 이름을 가리고 보여줌 */
+const ASKS=['나 오늘 늦잠 잤어','시험 망한 것 같아','주말에 뭐 해?','배고픈데 뭐 먹지','오늘 좀 우울하다','나 머리 잘랐는데 어때','나 내일 소개팅 나가','비 오는데 우산 없어','너는 내가 왜 좋아?','미안 약속 까먹었어'];
+async function voice(){
+  run++;S=null;hud();const my=run,n=ASKS.length*3,off=IDS.filter(w=>!ST.models[w]?.live),back=()=>h('button',{onclick:dev},'개발자 모드로');
+  if(off.length)return page(h('h2',{},'말투 맞히기'),h('p',{},`실제 모델의 말투를 보는 검사라서 세 회사의 API 키가 모두 필요합니다. 지금 키가 없는 캐릭터: ${off.map(w=>WHO[w].n).join(', ')}`),h('p',{},'게임 폴더의 .env에 키를 넣고 게임을 다시 켜 주세요.'),h('div',{className:'row'},back()));
+  const bar=h('p',{role:'status'},`0 / ${n}`),err=h('div');page(h('h2',{},'답을 모으는 중'),h('p',{className:'dim'},'모델을 30번 부릅니다. 잠시 걸립니다.'),bar,err);
+  const list=[];let done=0;
+  // 캐릭터마다 한 줄씩, 동시에 세 개까지만 부름
+  await Promise.all(IDS.map(async w=>{const slot=h('div');err.append(slot);for(const q of ASKS){const d=await sure(()=>talk(w,'group',{...devWho,day:1,aff:50,memories:[],group:[{who:'me',text:q}],priv:[],place:'club'}),slot);list.push({w,q,m:d.messages});bar.textContent=`${++done} / ${n}`}}));
+  if(my!==run)return;
+  for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
+  const btn=h('button',{className:'main',disabled:true,onclick:()=>score(list)},'채점하기'),left=()=>{const k=list.filter(x=>!x.pick).length;btn.disabled=!!k;btn.textContent=k?`${k}개 남음`:'채점하기'};
+  page(h('h2',{},'누가 보낸 톡일까'),h('p',{},'말투가 어색한 답에는 어색함도 눌러 주세요.'),...list.map((x,i)=>{
+    const seg=h('div',{className:'seg',style:'flex-wrap:wrap'},IDS.map(w=>h('button',{'aria-pressed':'false','aria-label':`${i+1}번은 ${WHO[w].n}`,onclick:e=>{x.pick=w;[...seg.children].slice(0,3).forEach(b=>b.setAttribute('aria-pressed',String(b===e.currentTarget)));left()}},WHO[w].n)),h('button',{'aria-pressed':'false','aria-label':`${i+1}번 어색함`,style:'margin-left:auto',onclick:e=>{x.odd=!x.odd;e.currentTarget.setAttribute('aria-pressed',String(x.odd))}},'어색함'));
+    return h('div',{},h('div',{className:'paper'},h('div',{className:'small dim'},`${i+1}. 나: ${x.q}`),x.m.join('\n')),seg)}),h('div',{className:'row'},btn,back()));left()}
+
+const POLITE=/(요|죠|니다|까요|세요)[\s.?!~ㅋㅎㅠㅜ]*$/;
+function score(list){
+  const hit=list.filter(x=>x.pick===x.w),level=x=>x.w==='gpt'?!x.m.some(t=>POLITE.test(t)):x.m.some(t=>POLITE.test(t)),lv=list.filter(level).length;
+  const text=[`말투 맞히기 ${hit.length}/${list.length}, 말높이 ${lv}/${list.length}`,...IDS.map(w=>`${WHO[w].n} (${ST.models[w].model}) ${hit.filter(x=>x.w===w).length}/${ASKS.length}`),...list.filter(x=>x.pick!==x.w||x.odd||!level(x)).map(x=>`[${[x.pick!==x.w&&`${WHO[x.pick].n}로 착각`,x.odd&&'어색함',!level(x)&&'말높이 확인'].filter(Boolean).join(', ')}] 나: ${x.q} / ${WHO[x.w].n}: ${x.m.join(' | ')}`)].join('\n');
+  const area=h('textarea',{readOnly:true,rows:12,value:text,'aria-label':'결과',style:'width:100%;font:inherit;font-size:15px;padding:12px;margin-top:14px;border:1.5px solid var(--line);border-radius:6px'}),copy=h('button',{className:'main',onclick:async()=>{area.select();try{await navigator.clipboard.writeText(text)}catch{document.execCommand('copy')}copy.textContent='복사했어요'}},'결과 복사하기');
+  page(h('h2',{},`${list.length}개 중 ${hit.length}개를 맞혔다`),h('p',{},hit.length>=24?'셋의 말투가 충분히 다릅니다. 24개가 통과 기준입니다.':'24개가 통과 기준입니다. 헷갈린 톡을 보고 말투를 더 벌려야 합니다.'),h('p',{className:'dim small'},`존댓말과 반말이 설정대로인 답: ${lv}개 (자동으로 센 값이라 가끔 틀립니다)`),area,h('div',{className:'row'},copy,h('button',{onclick:voice},'다시 하기'),h('button',{onclick:dev},'개발자 모드로')))}
+
 
 fetch('/api/status').then(r=>r.json()).then(d=>{ST=d;title()}).catch(()=>page(h('h2',{},'게임 서버가 꺼져 있어요'),h('p',{},'start.bat을 실행한 뒤 새로고침해 주세요.')));
 </script>
