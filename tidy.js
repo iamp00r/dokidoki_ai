@@ -17,11 +17,15 @@ export function tidy(raw, names = []) {
   return t.replace(/(?<![.…])\.(["'”’)]?)$/, '$1').trim();
 }
 
-// 둘만의 시간 장면: 지문은 *별표*로 감싸고 대사는 말투 규칙대로 정리합니다.
-export function tidyScene(blocks, names = []) {
+// 둘만의 시간 장면: 지문은 *별표*로 감쌉니다. 대사는 톡과 달리 문장 부호를 살리고, 끝에 부호가 없으면 온점을 붙입니다.
+const dash = t => t.replace(/\s*[—―–]+\s*/g, ' ');
+const end = t => /[가-힣]$/.test(t) ? t + '.' : t;
+export function tidyScene(blocks) {
   return blocks.flatMap(b => String(b.text).split(/\n+/).map(t => {
-    const x = t.replace(/\*/g, '').trim();
+    const x = dash(t.replace(/\*/g, '')).trim();
     if (!x) return '';
-    return b.type === '지문' ? `*${x.replace(/\s*[—―–]+\s*/g, ' ')}*` : tidy(x.replace(/^["“](.*)["”]$/, '$1'), names);
+    return b.type === '지문' ? `*${end(x)}*` : end(x.replace(/^["“](.*)["”]$/, '$1'));
   })).filter(Boolean).join('\n\n');
 }
+// 연습 대사처럼 이미 합쳐진 장면
+export const toBlocks = text => text.split(/\n+/).filter(Boolean).map(t => ({ type: /^\*.*\*$/.test(t) ? '지문' : '대사', text: t }));

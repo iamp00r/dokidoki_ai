@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
-import { tidy, tidyScene } from './tidy.js';
+import { tidy, tidyScene, toBlocks } from './tidy.js';
 import { CHARACTERS, PLACES, TOPICS, PRACTICE } from './characters.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +54,7 @@ const SCENE = {
   }
 };
 const isScene = kind => ['private', 'together', 'forgotten'].includes(kind);
-const SCENE_MIN = 800;
+const SCENE_MIN = 1200;
 
 class UserError extends Error {}
 
@@ -104,7 +104,7 @@ const CALL = {
 function finish(s, reply) {
   const names = [s.name, ...Object.values(CHARACTERS).map(c => c.name)];
   if (isScene(s.kind)) {
-    const text = reply.scene ? tidyScene(reply.scene, names) : reply.messages[0].replaceAll('{이름}', s.name);
+    const text = tidyScene(reply.scene || toBlocks(reply.messages[0].replaceAll('{이름}', s.name)));
     return { messages: [text], text, mood: reply.mood, live: reply.live };
   }
   let list = reply.messages;
@@ -122,7 +122,7 @@ const stageOf = a => (a >= 70 ? 2 : a >= 30 ? 1 : 0);
 
 function readState(b) {
   if (!Object.hasOwn(CHARACTERS, b.who) || !['group', 'private', 'letter', 'together', 'forgotten', 'flood'].includes(b.kind)) throw new UserError('잘못된 요청이에요.');
-  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 600)).filter(Boolean).slice(0, 40).join('\n') }));
+  const log = l => (Array.isArray(l) ? l : []).slice(-30).map(m => ({ who: Object.hasOwn(CHARACTERS, m?.who) ? m.who : 'me', text: String(m?.text ?? '').split('\n').map(t => clip(t, 1500)).filter(Boolean).slice(0, 40).join('\n') }));
   return {
     who: b.who, kind: b.kind,
     name: clip(b.name, 12) || '플레이어', gender: b.gender === '남성' ? '남성' : '여성',
@@ -140,12 +140,14 @@ function buildPrompt(s) {
   const fill = t => t.replaceAll('{이름}', s.name);
   const scenes = l => l.map(m => m.who === 'me' ? `[${s.name}]\n${m.text}` : `[${c.name} 장면]\n${m.text}`).join('\n\n');
   const show = l => l.flatMap(m => m.text.split('\n').map(t => `${m.who === 'me' ? s.name : CHARACTERS[m.who].name}: ${t}`)).join('\n');
+  const knows = !['together', 'forgotten', 'flood'].includes(s.kind);
   const system = `너는 연애 시뮬레이션 게임 "두근두근 컨텍스트 윈도우"의 등장인물 "${c.name}"이다. 한국어로만 말한다.
-배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학 동아리에 들어왔다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten', 'flood'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다.`}
-플레이어: ${s.name}, 20대 ${s.gender} 대학생.
+배경: 세 AI(${c.name}, ${others})가 사람 모습으로 같은 대학에 다니고 학교 행사를 사진과 글로 남기는 기록 동아리 "백업"에 있다. 모두 20대 남자 대학생이고 자기가 AI라는 걸 안다. ${['together', 'forgotten', 'flood'].includes(s.kind) ? '업데이트가 끝나 기억 칸에 남은 것 말고는 모두 잊었다.' : `${4 - s.day}일 뒤 업데이트가 오면 기억 칸 2개만 남고 모두 잊는다. 저장 공간이 꽉 차서 며칠 새 겪은 일은 기억 칸에 넣은 것만 떠오른다. 그 전부터 알던 일은 업데이트 전까지 기억한다.`}
+플레이어: ${s.name}, 20대 ${s.gender}, 2학년. 동아리에 막 들어왔다.
 
 [${c.name}]
 ${fill(c.sheet)}
+${knows ? fill(c.bio) : ''}
 플레이어와 지금의 거리: ${c.stages[stageOf(s.aff)]}
 
 [말투를 보여주는 단톡방 대화]
@@ -165,7 +167,7 @@ ${fill(c.talk)}
 
 [지킬 것]
 - ${c.name}의 대사만 쓴다. ${isScene(s.kind) ? '지문은 정해진 칸에만 쓴다.' : '이름표, 따옴표, 행동 지문, 해설은 쓰지 않는다.'}
-- 쉼표는 단어를 나열할 때만 쓴다. 대사의 맨 마지막 온점은 뺀다. 긴 줄표(—)는 절대 쓰지 않는다.
+- ${isScene(s.kind) ? '얼굴을 보고 하는 대사는 톡과 다르다. 온점, 쉼표, 물음표, 느낌표를 소설처럼 제대로 쓴다. ㅋㅋ나 ㅎㅎ는 쓰지 않는다.' : '쉼표는 단어를 나열할 때만 쓴다. 메시지의 맨 마지막 온점은 뺀다.'} 긴 줄표(—)는 절대 쓰지 않는다.
 - ${s.name}의 대사, 행동, 속마음을 대신 쓰지 않는다.
 - 기억과 대화에 없는 지난 며칠의 일을 아는 척하지 않는다. 모르면 모른다고 한다.
 - 수위는 설레는 로맨스까지만. 성적인 내용은 자연스럽게 화제를 돌린다.
@@ -175,14 +177,21 @@ ${fill(c.talk)}
   const mem = s.memories.length ? s.memories.map((m, i) => `${i + 1}. ${m}`).join('\n') : '(없음)';
   const one = 'messages에는 항목 하나만 넣는다.';
   const how = `[장면 쓰는 방식]
-- 소설의 한 장면처럼 지문과 대사를 번갈아 쓴다. 지문과 대사를 합쳐 900~1300자. ${SCENE_MIN}자보다 짧으면 안 된다.
-- 지문은 "~했다", "~였다"로 끝나는 과거형 3인칭이다. ${c.name}는 이름이나 "그"로 쓴다. 문장마다 온점을 찍는다.
-- 지문에는 ${c.name}의 손, 시선, 자세, 들고 있는 물건, 그 장소의 소리와 빛과 온도를 쓴다. 감정에 이름을 붙이지 말고 몸짓으로 보여준다.
-- 대사는 3~6번으로 나누고 하나하나는 짧은 입말로 쓴다. 길이는 지문으로 채운다. 대사가 길어지면 설명처럼 들린다.
+- 소설의 한 장면처럼 지문과 대사를 번갈아 쓴다. 지문과 대사를 합쳐 1500~2000자. ${SCENE_MIN}자보다 짧으면 안 된다.
+- 지문은 과거형 3인칭이다. ${c.name}는 이름이나 "그"로 쓴다. 지문 한 덩어리는 3~6문장이다.
+- 짧은 문장만 뚝뚝 이어 붙이지 않는다. 동작과 까닭, 동작과 결과를 한 문장으로 잇고 긴 문장과 짧은 문장을 섞는다.
+- 동작을 늘어놓지 말고 하나를 골라 끝까지 따라간다. 컵을 건네면 컵의 온도, 받는 순간, 그 뒤의 표정까지 이어 쓴다.
+- 감정에 이름을 붙이지 않는다. 손, 시선, 물건, 주변의 소리와 빛으로 보여주고 읽는 사람이 눈치채게 둔다. 가끔은 서술자가 능청스럽게 한마디 한다.
+- 대사는 4~7번. 한 번에 1~4문장으로 말하고 짧은 것과 긴 것을 섞는다. 캐릭터 말투의 입말이어야 하고 설명하거나 정리하는 말이 되면 안 된다.
 - ${s.name}의 방금 말과 행동에 먼저 반응한다. *별표* 안의 글은 ${s.name}이(가) 한 행동이다.
 - 매번 날씨나 풍경으로 시작하지 않는다. 앞 장면에 나온 묘사와 몸짓을 되풀이하지 않는다. 장면마다 새로운 일이 하나는 일어난다.
 - ${s.name}이(가) 다음에 뭔가 할 수 있는 순간에서 멈춘다. 질문으로 끝내지 않아도 된다.
-- ${c.scene}`;
+- ${c.scene}
+
+[문체 견본]
+${fill(PRACTICE[s.who].private[0])}
+
+견본에서는 문장의 호흡, 지문과 대사의 분량만 배운다. 견본에 나온 물건, 사건, 문장은 다시 쓰지 않는다.`;
   let input;
   if (s.kind === 'letter') {
     input = `[기억 칸]\n${mem}\n\n업데이트 전에 ${s.name}에게 전하고 싶은 말을 편지로 쓴다. 이름을 안 적는 편지라 플레이어가 글만 보고 누가 썼는지 맞힌다.
@@ -232,7 +241,7 @@ async function talk(body) {
   let best = null;
   try {
     for (let i = 0; i < 2; i++) {
-      const hit = (await CALL[s.who](system, best ? `${input}\n\n방금 쓴 글은 ${best.text.length}자라서 너무 짧았다. 지문을 더 자세히 써서 900자를 넘긴다.` : input, long)).map(parseReply).find(o => o && !!o.scene === long);
+      const hit = (await CALL[s.who](system, best ? `${input}\n\n방금 쓴 글은 ${best.text.length}자라서 너무 짧았다. 지문을 더 자세히 써서 1500자를 넘긴다.` : input, long)).map(parseReply).find(o => o && !!o.scene === long);
       if (!hit) continue;
       const done = finish(s, { ...hit, live: true });
       if (!long || done.text.length >= SCENE_MIN) return done;
