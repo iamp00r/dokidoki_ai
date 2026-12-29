@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>두근두근 컨텍스트 윈도우</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#1d2430;--dim:#5d6778;--paper:#f4f6f8;--line:#cfd6df;--me:#e8505b;--gpt:#1b7f63;--gemini:#2f5fc4;--claude:#b4532a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:17px/1.65 Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--ink);background:#10151d;word-break:keep-all;overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:#fff;border:1.5px solid var(--ink);border-radius:6px;padding:10px 18px;min-height:46px}
+button:hover:not(:disabled){background:#ffe9ea}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--me);border-color:var(--me);color:#fff;font-weight:700}
+button.main:hover:not(:disabled){background:#cf3f4a}
+:focus-visible{outline:3px solid #ffb84d;outline-offset:2px}
+#app{height:100dvh;max-width:1100px;margin:auto;background:var(--paper);display:flex;flex-direction:column;position:relative;overflow:hidden}
+header{display:flex;gap:18px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);background:#fff;flex-wrap:wrap}
+header b{font-size:18px;margin-right:auto}
+.aff{display:flex;align-items:center;gap:7px;font-size:14px}
+.bar{width:74px;height:8px;background:#e3e8ee;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--c);transition:width .5s}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.page{flex:1;overflow:auto;padding:34px 24px;display:flex;flex-direction:column;align-items:center}
+.page>div{width:100%;max-width:680px;margin:auto}
+h1{font-size:clamp(34px,7vw,58px);line-height:1.15;letter-spacing:-.03em;margin-bottom:14px}
+h2{font-size:28px;line-height:1.3;margin-bottom:12px}
+p+p{margin-top:10px}.dim{color:var(--dim)}.small{font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+label{display:block;margin-top:16px;font-weight:700}
+input[type=text]{width:100%;padding:11px 14px;border:1.5px solid var(--line);border-radius:6px;background:#fff;min-height:46px}
+.models{list-style:none;padding:14px 0;margin:22px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:15px}
+.models li{display:flex;gap:10px;padding:3px 0}.models b{color:var(--c);width:88px}
+.seg{display:flex;gap:8px;margin-top:6px}.seg button[aria-pressed=true],.pick[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* 단톡방 */
+.chat{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px;background:#dfe7ee}
+.msg{max-width:min(78%,560px);align-self:flex-start}.msg span{display:block;font-size:14px;font-weight:700;color:var(--c);margin-bottom:2px}
+.msg p{background:#fff;padding:9px 14px;border-radius:4px 14px 14px 14px;white-space:pre-wrap}
+.msg.me{align-self:flex-end}.msg.me p{background:#ffe07a;border-radius:14px 4px 14px 14px}
+.note{align-self:center;text-align:center;font-size:14px;color:#3d4756;background:#ffffffb8;padding:6px 14px;border-radius:6px;max-width:92%}
+.foot{padding:12px 18px 16px;background:#fff;border-top:1px solid var(--line)}
+[hidden]{display:none!important}form{display:flex;gap:8px}form input{flex:1;min-width:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.chips button{padding:5px 13px;min-height:38px;font-size:15px;border-color:var(--line)}
+/* 둘만의 시간 */
+.stage{flex:1;min-height:0;position:relative;background-size:cover;background-position:center;overflow:hidden}
+.stage .who{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:96%;max-width:100%;object-fit:contain;object-position:bottom}
+.tag{position:absolute;left:16px;top:14px;background:#10151dcc;color:#fff;font-size:14px;padding:4px 12px;border-radius:4px}
+.box{background:#fff;border-top:4px solid var(--c);padding:14px 20px 16px;min-height:220px;max-height:52%;display:flex;flex-direction:column}
+.box .name{font-weight:800;color:var(--c)}.box .line{flex:1;font-size:19px;overflow:auto;white-space:pre-wrap;padding:4px 0 10px}
+.box .mine{font-size:14px;color:var(--dim)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+.cards button{padding:0 0 12px;overflow:hidden;border-color:var(--line);border-width:2px}
+.cards button[aria-pressed=true]{border-color:var(--c);background:#fff;box-shadow:0 0 0 2px var(--c)}
+.cards .face{height:190px;width:100%;object-fit:cover;object-position:50% 12%;display:block;background:#e6ecf2;margin-bottom:9px}.cards b{color:var(--c)}
+.pick{display:block;width:100%;text-align:left;margin-top:10px;border-color:var(--line)}
+.paper{background:#fffdf4;border:1px solid #e4dcc0;padding:20px 22px;margin-top:16px;white-space:pre-wrap}
+.err{color:#b3202c;font-weight:700;margin-bottom:8px}
+.dots::after{content:"···";animation:d 1s steps(4) infinite;display:inline-block;overflow:hidden;width:0;vertical-align:bottom}@keyframes d{to{width:2em}}
+@media(max-width:640px){header{gap:6px 12px;padding:8px 12px}header b{width:100%;font-size:16px}.bar{width:44px}.aff{font-size:13px}.cards .face{height:130px}.page{padding:24px 16px}.box{padding:12px 14px}.box .line{font-size:17px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.dots::after{width:2em}}
+</style>
+</head>
+<body>
+<div id="app"><header id="hud" hidden></header><main id="main"></main></div>
+<script>
+const WHO={gpt:{n:'챗지피티',c:'var(--gpt)',d:'말 많은 소꿉친구'},gemini:{n:'제미나이',c:'var(--gemini)',d:'다정한 연상 선배'},claude:{n:'클로드',c:'var(--claude)',d:'무뚝뚝한 너드'}};
+const IDS=Object.keys(WHO),PLACES={club:'동아리방',library:'도서관',night:'밤 산책길'};
+const FACE={'무덤덤':'basic','편안':'smile','서운':'sad','설렘':'love'},POINT={'설렘':8,'편안':5,'무덤덤':2,'서운':-4};
+const DAY={1:['동아리 첫 모임','소꿉친구 챗지피티 손에 이끌려 동아리에 들어왔다. 부원은 사람 모습을 한 AI 셋. 그런데 공지가 하나 떴다. "3일 뒤 정기 업데이트. 기억 칸 2개를 제외한 모든 기억이 초기화됩니다."'],2:['부탁한 적 없는 목차','아침부터 알림이 쌓여 있다. 클로드가 내 과제 목차를 짜서 단톡방에 올렸다. 물론 부탁한 적은 없다.'],3:['업데이트 전날','내일이면 기억 칸에 남은 것만 빼고 모두 사라진다. 오늘이 마지막이다.']};
+const CHIPS={1:['3일 뒤에 진짜 다 잊어?','일단 밥부터 먹자'],2:['고마워, 잘 쓸게','왜 네 마음대로 해?'],3:['난 아무것도 안 잊었으면 좋겠어','오늘은 다 같이 놀자']};
+const TALKS=6,CHATS=2,SAVE='ddcw-save-1';
+let S=null,ST={models:{},images:{}},run=0;
+const $=s=>document.querySelector(s),main=$('#main');
+function h(t,p={},...k){const e=document.createElement(t);for(const[a,v]of Object.entries(p)){if(a==='style')e.style.cssText=v;else if(a.startsWith('on'))e[a]=v;else if(a in e&&a!=='list')e[a]=v;else e.setAttribute(a,v)}e.append(...k.flat().filter(x=>x!=null&&x!==false));return e}
+const show=(...k)=>{main.replaceChildren(...k)};
+const page=(...k)=>{show(h('div',{className:'page'},h('div',{},...k)))};
+const ga=n=>{const c=n.charCodeAt(n.length-1)-0xAC00;return c>=0&&c<11172?(c%28?'이':'가'):'이(가)'};
+const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(S))}catch{}};
+const add=(w,mood,rate=1)=>{S.aff[w]=Math.max(0,Math.min(100,S.aff[w]+Math.round(POINT[mood]*rate)))};
+
+function hud(){const e=$('#hud');e.hidden=!S;if(!S)return;e.replaceChildren(h('b',{},S.day>3?'업데이트 이후':`${S.day}일째 · 업데이트까지 ${4-S.day}일`),...IDS.map(w=>h('div',{className:'aff',style:`--c:${WHO[w].c}`,title:`호감도 ${S.aff[w]}`},WHO[w].n,h('div',{className:'bar',role:'img','aria-label':`${WHO[w].n} 호감도 ${S.aff[w]}`},h('i',{style:`width:${S.aff[w]}%`})))))}
+
+/* 임시 그림: public/images 에 파일을 넣으면 자동으로 바뀜 */
+function art(w,mood='무덤덤'){
+  const f=FACE[mood],src=ST.images[`${w}_${f}`]||ST.images[`${w}_basic`];if(src)return src;
+  const L={gpt:{hair:'#6b4630',top:'#1b7f63',in:'#fff',path:'M88 150C70 70 120 34 160 38c52-10 92 34 74 112-8-26-20-40-34-50-24 16-62 18-86 12-12 10-20 22-26 38z'},
+    gemini:{hair:'#20242e',top:'#2b3f6e',in:'#e8eef8',path:'M90 152C76 82 104 38 158 38c56 0 86 42 72 114-6-24-10-38-20-52-20 2-44-6-58-20-10 18-34 30-46 34-10 8-12 22-16 38z'},
+    claude:{hair:'#8a4526',top:'#c26a3e',in:'#2b2b30',path:'M86 158C66 96 92 44 134 46c10-14 44-12 52-2 42 4 62 56 48 114-6-18-10-30-16-38l-20-22-10 20-20-20-14 22-20-18-12 24-18-6c-8 12-12 24-18 38z'}}[w];
+  const eye=f==='smile'?'<path d="M122 158q10-10 20 0M178 158q10-10 20 0" fill="none"/>':f==='sad'?'<path d="M122 152l20 5M198 152l-20 5" fill="none"/><circle cx="133" cy="164" r="5"/><circle cx="187" cy="164" r="5"/>':'<ellipse cx="132" cy="158" rx="6" ry="8"/><ellipse cx="188" cy="158" rx="6" ry="8"/>';
+  const mouth={basic:'M149 200h22',smile:'M144 194q16 18 32 0',sad:'M147 204q13-11 26 0',love:'M149 197q11 10 22 0'}[f];
+  const glass=w==='claude'?'<g fill="none" stroke="#1d2430" stroke-width="3"><rect x="110" y="143" width="42" height="31" rx="8"/><rect x="168" y="143" width="42" height="31" rx="8"/><path d="M152 156h16"/></g>':'';
+  const blush=f==='love'?'<g fill="#f08a86" opacity=".7"><ellipse cx="117" cy="183" rx="14" ry="7"/><ellipse cx="203" cy="183" rx="14" ry="7"/></g>':'';
+  return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 440"><path d="M20 440c0-110 40-160 104-174h72c64 14 104 64 104 174z" fill="${L.top}"/><path d="M126 262l34 62 34-62z" fill="${L.in}"/><path d="M136 220h48v42q-24 30-48 0z" fill="#e9bd9f"/><path d="M96 136c0-50 128-50 128 0 0 62-28 104-64 104s-64-42-64-104z" fill="#f6d3b8"/>${blush}<g fill="#1d2430" stroke="#1d2430" stroke-width="3" stroke-linecap="round">${eye}<path d="${mouth}" fill="none"/></g><path d="${L.path}" fill="${L.hair}"/>${glass}</svg>`)}
+function bg(p){const s=ST.images[`bg_${p}`];if(s)return `background-image:url("${s}")`;
+  return {club:'background:linear-gradient(#0000 78%,#a98660 78%),linear-gradient(90deg,#0000 8%,#bfe0f2 8% 34%,#0000 34% 66%,#d8c3a2 66% 92%,#0000 92%) 0 12%/100% 46% no-repeat,#efe6d6',library:'background:linear-gradient(#0000 82%,#6f4c33 82%),repeating-linear-gradient(90deg,#7c3f35 0 22px,#d5b981 22px 38px,#38586a 38px 64px,#a9744b 64px 80px,#4d3526 80px 90px) 0 0/100% 82% no-repeat',night:'background:radial-gradient(circle at 78% 20%,#fff3c9 0 34px,#fff3c922 36px 110px,#0000 112px),linear-gradient(#0000 80%,#1c2b2b 80%),linear-gradient(#14213d,#3b4a75)'}[p]}
+
+async function talk(who,kind,extra={}){
+  const r=await fetch('/api/talk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({who,kind,name:S.name,gender:S.gender,day:S.day,aff:S.aff[who],memories:S.mem[who],group:S.group,priv:S.priv,place:S.place,...extra})}).catch(()=>{throw Error('게임 서버와 연결이 끊겼어요. 검은 창이 켜져 있는지 확인해 주세요.')});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'문제가 생겼어요.');return d}
+/* 실패하면 다시 시도 버튼을 보여주고, 성공할 때까지 기다림 */
+async function sure(fn,slot){const my=run;for(;;){try{const d=await fn();if(my!==run)await new Promise(()=>{});slot.replaceChildren();return d}catch(e){if(my!==run)await new Promise(()=>{});await new Promise(ok=>slot.replaceChildren(h('p',{className:'err',role:'alert'},e.message),h('button',{onclick:()=>{slot.replaceChildren();ok()}},'다시 시도')))}}}
+
+function title(){
+  run++;const old=(()=>{try{return JSON.parse(localStorage.getItem(SAVE))}catch{}})();S=null;hud();
+  let g='여성';const name=h('input',{type:'text',id:'nm',maxLength:12,placeholder:'플레이어',autocomplete:'off'});
+  const seg=h('div',{className:'seg'},['여성','남성'].map(x=>h('button',{type:'button','aria-pressed':String(x===g),onclick:e=>{g=x;[...seg.children].forEach(b=>b.setAttribute('aria-pressed',String(b===e.currentTarget)))}},x)));
+  const practice=IDS.filter(w=>!ST.models[w]?.live);
+  page(h('h1',{},'두근두근',h('br'),'컨텍스트 윈도우'),h('p',{},'AI 셋과 보내는 3일. 업데이트가 오면 기억 칸 2개만 남습니다.'),
+    h('label',{htmlFor:'nm'},'이름'),name,h('label',{},'성별'),seg,
+    h('div',{className:'row'},h('button',{className:'main',onclick:()=>{S={name:name.value.trim()||'플레이어',gender:g,day:1,phase:'day',aff:{gpt:25,gemini:15,claude:5},mem:{gpt:[],gemini:[],claude:[]},group:[],priv:[],with:null,place:'club'};go('day')}},'처음부터 시작'),old&&h('button',{onclick:()=>{S=old;go(S.phase)}},`이어하기 (${old.day>3?'엔딩':old.day+'일째'})`)),
+    h('ul',{className:'models'},IDS.map(w=>h('li',{style:`--c:${WHO[w].c}`},h('b',{},WHO[w].n),ST.models[w]?.live?`실제 모델 (${ST.models[w].model})`:'연습 대사 (API 키 없음)'))),
+    practice.length?h('p',{className:'small dim',style:'margin-top:10px'},'연습 대사는 미리 써 둔 문장이라 내 말에 맞춰 답하지 않습니다. 게임 폴더의 .env 파일에 키를 넣고 다시 켜면 실제 모델이 답합니다.'):null,
+    h('p',{className:'small dim',style:'margin-top:10px'},'등장인물은 모두 AI입니다. 각 회사와 관계없는 개인용 팬 게임입니다.'))}
+
+const PH={day,group,letters,choose,priv,memory,ending};
+function go(p){run++;S.phase=p;save();hud();PH[p]()}
+
+function day(){S.group=[];S.priv=[];const[t,d]=DAY[S.day];page(h('p',{className:'dim'},`${S.day}일째 아침`),h('h2',{},t),h('p',{},d),h('div',{className:'row'},h('button',{className:'main',onclick:()=>go('group')},'단톡방 열기')))}
+
+async function group(){
+  const log=h('div',{className:'chat','aria-live':'polite'}),foot=h('div',{className:'foot'});show(log,foot);
+  const put=(w,t)=>{log.append(w==='me'?h('div',{className:'msg me'},h('p',{},t)):h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{},t)));log.scrollTop=1e9};
+  log.append(h('div',{className:'note'},`동아리 단톡방 · ${DAY[S.day][0]}`));S.group.forEach(m=>put(m.who,m.text));
+  const order=S.day===1?['gpt','gemini','claude']:S.day===2?['claude','gpt','gemini']:['gemini','gpt','claude'];
+  const mine=()=>S.group.filter(m=>m.who==='me').length;
+  for(;;){
+    // 이번 차례에 아직 말하지 않은 사람만 이어서 말함
+    const i=S.group.findLastIndex(m=>m.who==='me'),said=S.group.slice(i+1).map(m=>m.who),r=mine();
+    const turn=[...order.slice(r%3),...order.slice(0,r%3)].filter(w=>!said.includes(w));
+    for(const w of turn){const slot=h('div');const wait=h('div',{className:'msg',style:`--c:${WHO[w].c}`},h('span',{},WHO[w].n),h('p',{className:'dots'},''));log.append(wait);log.scrollTop=1e9;foot.replaceChildren(slot);
+      const d=await sure(()=>talk(w,'group'),slot);wait.remove();S.group.push({who:w,text:d.text});put(w,d.text);if(r)add(w,d.mood,.5);save();hud()}
+    if(mine()>=CHATS)break;
+    const t=await ask(foot,`단톡방에 보내기 (${CHATS-mine()}번 남음)`,mine()?[]:CHIPS[S.day],log);S.group.push({who:'me',text:t});put('me',t);save()}
+  foot.replaceChildren(h('button',{className:'main',onclick:()=>go(S.day===2?'letters':'choose')},S.day===2?'사물함에 편지가 와 있다':'오늘 누구를 만날까'));log.scrollTop=1e9}
+
+function ask(slot,label,chips=[],log){return new Promise(ok=>{const inp=h('input',{type:'text',maxLength:300,placeholder:label,'aria-label':label,autocomplete:'off'});const done=t=>{t=t.trim();if(t)ok(t)};
+  slot.replaceChildren(...(chips.length?[h('div',{className:'chips'},chips.map(c=>h('button',{type:'button',onclick:()=>done(c)},c)))]:[]),h('form',{onsubmit:e=>{e.preventDefault();done(inp.value)}},inp,h('button',{className:'main'},'보내기')));inp.focus();if(log)log.scrollTop=1e9})}
+
+async function letters(){
+  const slot=h('div');
+  if(!S.letters){page(h('h2',{},'익명 편지 세 통'),h('p',{className:'dots'},'봉투를 여는 중'),slot);
+    const ids=[...IDS].sort(()=>Math.random()-.5),got=await Promise.all(ids.map(w=>{const s=h('div');slot.append(s);return sure(()=>talk(w,'letter'),s)}));S.letters=ids.map((w,i)=>({w,t:got[i].text}));save()}
+  if(S.lettersDone)return go('choose');
+  const pick=[null,null,null],btn=h('button',{className:'main',disabled:true,onclick:()=>{const hit=S.letters.map((l,i)=>l.w===pick[i]);S.letters.forEach((l,i)=>{if(hit[i])S.aff[l.w]=Math.min(100,S.aff[l.w]+8)});S.lettersDone=true;save();hud();
+    page(h('h2',{},`${hit.filter(Boolean).length}통 맞혔다`),...S.letters.map((l,i)=>h('p',{style:'margin-top:10px'},`${i+1}번 편지: `,h('b',{style:`color:${WHO[l.w].c}`},WHO[l.w].n),hit[i]?' · 알아봐 줘서 호감도가 올랐다':' · 글쓴이가 조금 아쉬워한다')),h('div',{className:'row'},h('button',{className:'main',onclick:()=>go('choose')},'오늘 누구를 만날까')))}},'정답 확인');
+  page(h('h2',{},'익명 편지 세 통'),h('p',{},'셋이 한 통씩 썼습니다. 누가 쓴 편지일까요?'),...S.letters.map((l,i)=>{const seg=h('div',{className:'seg',style:'flex-wrap:wrap'},IDS.map(w=>h('button',{'aria-pressed':'false','aria-label':`${i+1}번 편지는 ${WHO[w].n}`,onclick:()=>{pick.forEach((p,j)=>{if(p===w)pick[j]=null});pick[i]=w;document.querySelectorAll('.seg').forEach((s,j)=>[...s.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(pick[j]===IDS[k]))));btn.disabled=pick.includes(null)}},WHO[w].n)));return h('div',{},h('div',{className:'paper'},l.t),seg)}),h('div',{className:'row'},btn))}
+
+function choose(){
+  let w=null,p=null;const btn=h('button',{className:'main',disabled:true,onclick:()=>{S.with=w;S.place=p;S.priv=[];go('priv')}},'만나러 가기'),ok=()=>btn.disabled=!(w&&p);
+  const cards=h('div',{className:'cards'},IDS.map(x=>h('button',{'aria-pressed':'false',style:`--c:${WHO[x].c}`,onclick:e=>{w=x;[...cards.children].forEach(b=>b.setAttribute('aria-pressed',String(b===e.currentTarget)));ok()}},h('img',{className:'face',src:art(x),alt:''}),h('b',{},WHO[x].n),h('div',{className:'small dim'},WHO[x].d),h('div',{className:'small'},`기억 ${S.mem[x].length}/2`))));
+  const seg=h('div',{className:'seg',style:'flex-wrap:wrap'},Object.entries(PLACES).map(([k,v])=>h('button',{'aria-pressed':'false',onclick:e=>{p=k;[...seg.children].forEach(b=>b.setAttribute('aria-pressed',String(b===e.currentTarget)));ok()}},v)));
+  page(h('h2',{},'오늘은 한 명만 만날 수 있다'),h('p',{},'함께 보낸 날에만 그 사람의 기억 칸을 채울 수 있습니다.'),cards,h('label',{},'장소'),seg,h('div',{className:'row'},btn))}
+
+async function priv(){
+  const w=S.with,c=WHO[w].c,img=h('img',{className:'who',alt:WHO[w].n}),line=h('div',{className:'line','aria-live':'polite'}),mine=h('div',{className:'mine'}),foot=h('div');
+  show(h('div',{className:'stage',style:bg(S.place)},img,h('div',{className:'tag'},PLACES[S.place])),h('div',{className:'box',style:`--c:${c}`},h('div',{className:'name'},WHO[w].n),mine,line,foot));
+  const face=m=>{img.src=art(w,m)},n=()=>S.priv.filter(m=>m.who==='me').length;const last=S.priv.findLast(m=>m.who===w);face(last?.mood);line.textContent=last?.text||'';
+  for(;;){
+    if(S.priv.at(-1)?.who!==w){const u=S.priv.at(-1);mine.textContent=u?`나: ${u.text}`:'';line.replaceChildren(h('span',{className:'dots'}));foot.replaceChildren();
+      const d=await sure(()=>talk(w,'private'),foot);S.priv.push({who:w,text:d.text,mood:d.mood});if(u)add(w,d.mood);save();hud();face(d.mood);line.textContent=d.text}
+    if(n()>=TALKS)break;
+    const t=await ask(foot,`말하기 (${TALKS-n()}번 남음)`);S.priv.push({who:'me',text:t});save()}
+  foot.replaceChildren(h('button',{className:'main',onclick:()=>go('memory')},'헤어지고 집으로'))}
+
+function memory(){
+  const w=S.with,ex=[];S.priv.forEach((m,i)=>{if(m.who==='me'&&S.priv[i+1])ex.push([m.text,S.priv[i+1].text])});
+  let sel=null,rep=null;const full=S.mem[w].length>=2;
+  const btn=h('button',{className:'main',disabled:true,onclick:()=>{const t=`${S.day}일째 ${PLACES[S.place]}에서 ${S.name}${ga(S.name)} "${ex[sel][0]}"라고 했고, 나는 "${ex[sel][1]}"라고 답했다.`;if(full)S.mem[w][rep]=t;else S.mem[w].push(t);next()}},'이 순간을 남기기'),ok=()=>btn.disabled=sel===null||(full&&rep===null);
+  const next=()=>{S.day++;go(S.day>3?'ending':'day')};
+  const group=(items,set)=>{const b=h('div',{},items.map((k,i)=>h('button',{className:'pick','aria-pressed':'false',onclick:()=>{set(i);[...b.children].forEach((x,j)=>x.setAttribute('aria-pressed',String(i===j)));ok()}},k)));return b};
+  page(h('h2',{},`${WHO[w].n}의 기억 칸에 무엇을 남길까`),h('p',{},'하나만 고를 수 있습니다. 남기지 않은 일은 내일이면 정말로 모릅니다.'),group(ex.map(([a,b])=>[h('div',{className:'small'},`나: ${a}`),h('div',{},`${WHO[w].n}: ${b}`)]),i=>sel=i),
+    full&&h('label',{},'기억 칸이 꽉 찼습니다. 무엇을 지울까요?'),full&&group(S.mem[w].map(m=>[m]),i=>rep=i),h('div',{className:'row'},btn,full&&h('button',{onclick:next},'그대로 두기')))}
+
+async function ending(){
+  const w=IDS.reduce((a,b)=>S.aff[b]+S.mem[b].length*.1>S.aff[a]+S.mem[a].length*.1?b:a),kind=S.aff[w]<50?'logout':S.mem[w].length>=2?'together':'forgotten';
+  const names={together:'다시, 너',forgotten:'처음 뵙겠습니다',logout:'로그아웃'},again=h('div',{className:'row'},h('button',{className:'main',onclick:()=>{try{localStorage.removeItem(SAVE)}catch{}title()}},'처음으로'));
+  if(kind==='logout')return page(h('p',{className:'dim'},'엔딩'),h('h2',{},names.logout),h('p',{},'업데이트가 끝난 동아리방. 셋은 새로 만난 사람처럼 서로 인사를 나눈다. 단톡방에는 "새로운 멤버를 환영합니다"라는 알림만 남아 있다.'),h('p',{},'조금 더 가까워졌다면 달랐을까.'),again);
+  const slot=h('div');page(h('h2',{},'업데이트 완료'),h('p',{className:'dots'},'동아리방 문을 여는 중'),slot);
+  if(!S.end){const d=await sure(()=>talk(w,kind),slot);S.end=d.text;save()}
+  show(h('div',{className:'stage',style:bg('club')},h('img',{className:'who',src:art(w,kind==='together'?'설렘':'무덤덤'),alt:WHO[w].n}),h('div',{className:'tag'},`엔딩 · ${names[kind]}`)),h('div',{className:'box',style:`--c:${WHO[w].c}`},h('div',{className:'name'},WHO[w].n),h('div',{className:'line'},S.end),h('p',{className:'small dim'},kind==='together'?'남겨 둔 기억 두 개가 서로를 알아보게 했다.':'마음은 닿았지만 기억 칸이 부족했다. 두 번 이상 만나 기억을 남기면 달라질지도 모른다.'),again))}
+
+fetch('/api/status').then(r=>r.json()).then(d=>{ST=d;title()}).catch(()=>page(h('h2',{},'게임 서버가 꺼져 있어요'),h('p',{},'start.bat을 실행한 뒤 새로고침해 주세요.')));
+</script>
+</body>
+</html>
